@@ -1,11 +1,12 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { type Question, type SortKey, sortQuestions } from './questions.ts'
+import { type Moderation, type Question, type SortKey, sortQuestions } from './questions.ts'
 import { useRoom } from './useRoom.ts'
 
 export function RoomPage() {
   const { code = '' } = useParams()
-  const { status, live, room, questions, votedIds, ask, setVoted } = useRoom(code)
+  const { status, live, room, isHost, onlineCount, questions, votedIds, ask, setVoted, moderate } =
+    useRoom(code)
   const [sortKey, setSortKey] = useState<SortKey>('popular')
 
   if (status === 'not-found') {
@@ -26,10 +27,15 @@ export function RoomPage() {
 
   return (
     <main>
+      <Link className="home-link" to="/">ライブQ&A</Link>
       <header className="room-header">
         <div>
           <h1>{room.title}</h1>
-          <p className="muted">参加コード <strong className="code">{room.code}</strong></p>
+          <p className="muted">
+            参加コード <strong className="code">{room.code}</strong>
+            {live && onlineCount > 0 && <>・{onlineCount}人が参加中</>}
+            {isHost && <>・あなたが主催者です</>}
+          </p>
         </div>
         <CopyLinkButton />
       </header>
@@ -38,7 +44,7 @@ export function RoomPage() {
       <AskForm onAsk={ask} />
 
       <div className="list-header">
-        <h2>質問 {questions.length}件</h2>
+        <h2>質問 {questions.filter((q) => !q.is_hidden).length}件</h2>
         <div className="sort" role="group" aria-label="並び順">
           <button aria-pressed={sortKey === 'popular'} onClick={() => setSortKey('popular')}>人気順</button>
           <button aria-pressed={sortKey === 'newest'} onClick={() => setSortKey('newest')}>新着順</button>
@@ -49,7 +55,13 @@ export function RoomPage() {
       ) : (
         <ul className="questions">
           {sortQuestions(questions, sortKey).map((q) => (
-            <QuestionItem key={q.id} question={q} voted={votedIds.has(q.id)} onVote={setVoted} />
+            <QuestionItem
+              key={q.id}
+              question={q}
+              voted={votedIds.has(q.id)}
+              onVote={setVoted}
+              onModerate={isHost ? moderate : undefined}
+            />
           ))}
         </ul>
       )}
@@ -135,19 +147,22 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
   )
 }
 
-function QuestionItem({ question, voted, onVote }: {
+function QuestionItem({ question, voted, onVote, onModerate }: {
   question: Question
   voted: boolean
   onVote: (id: string, voted: boolean) => Promise<void>
+  /** 主催者のときだけ渡す */
+  onModerate?: (id: string, change: Moderation) => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const { id, is_answered, is_hidden } = question
 
-  async function toggle() {
+  async function run(action: () => Promise<void>) {
     setBusy(true)
     setFailed(false)
     try {
-      await onVote(question.id, !voted)
+      await action()
     } catch (e) {
       console.error(e)
       setFailed(true)
@@ -158,21 +173,35 @@ function QuestionItem({ question, voted, onVote }: {
 
   const time = new Date(question.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
   return (
-    <li className="card question">
+    <li className={`card question${is_answered || is_hidden ? ' done' : ''}`}>
       <button
         className="vote"
         aria-pressed={voted}
         aria-label={`「${question.body}」に投票(現在${question.vote_count}票)`}
-        disabled={busy}
-        onClick={toggle}
+        disabled={busy || is_hidden}
+        onClick={() => run(() => onVote(id, !voted))}
       >
         <span aria-hidden>▲</span>
         {question.vote_count}
       </button>
-      <div>
+      <div className="content">
         <p className="body">{question.body}</p>
-        <p className="muted">{question.author_name ?? '匿名'}・{time}</p>
-        {failed && <p role="alert" className="error">投票を反映できませんでした。もう一度お試しください。</p>}
+        <p className="muted">
+          {question.author_name ?? '匿名'}・{time}
+          {is_answered && <span className="tag">回答済み</span>}
+          {is_hidden && <span className="tag">非表示中(主催者だけに見えています)</span>}
+        </p>
+        {onModerate && (
+          <div className="actions">
+            <button className="link" disabled={busy} onClick={() => run(() => onModerate(id, { is_answered: !is_answered }))}>
+              {is_answered ? '未回答に戻す' : '回答済みにする'}
+            </button>
+            <button className="link" disabled={busy} onClick={() => run(() => onModerate(id, { is_hidden: !is_hidden }))}>
+              {is_hidden ? '再表示する' : '非表示にする'}
+            </button>
+          </div>
+        )}
+        {failed && <p role="alert" className="error">反映できませんでした。もう一度お試しください。</p>}
       </div>
     </li>
   )

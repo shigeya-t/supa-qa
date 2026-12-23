@@ -1,16 +1,17 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(24);
+select plan(37);
 
--- 準備: 主催者 / 参加者 / 部外者
+-- 準備: 主催者 a(ログイン済み) / 参加者 b(匿名) / 部外者 c(匿名)
 insert into auth.users (id, is_anonymous) values
-  ('00000000-0000-0000-0000-00000000000a', true),
+  ('00000000-0000-0000-0000-00000000000a', false),
   ('00000000-0000-0000-0000-00000000000b', true),
   ('00000000-0000-0000-0000-00000000000c', true);
 
 create function pg_temp.login(suffix text) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object(
-    'sub', '00000000-0000-0000-0000-00000000000' || suffix, 'role', 'authenticated')::text, true);
+    'sub', '00000000-0000-0000-0000-00000000000' || suffix, 'role', 'authenticated',
+    'is_anonymous', suffix <> 'a')::text, true);
 $$;
 create temp table ctx (room_id uuid, code text, question_id uuid);
 grant all on ctx to authenticated;
@@ -47,6 +48,7 @@ insert into public.votes (question_id) select question_id from ctx;
 
 -- 部外者
 select pg_temp.login('c');
+select throws_ok($$ select public.create_room('x') $$, '42501', 'login required', '匿名ユーザーはルームを作れない');
 select is_empty($$ select id from public.rooms $$, '部外者にルームは見えない');
 select is_empty($$ select id from public.questions $$, '部外者に質問は見えない');
 select throws_ok(
@@ -82,6 +84,51 @@ select results_eq(
      from realtime.messages m, ctx where m.topic = 'room:' || ctx.room_id $$,
   $$ values (4, true, false) $$,
   '投稿1回と票の増減3回が、投稿者IDを含まず private で配信される');
+
+-- 質問の管理
+create function pg_temp.set_flag(col text, val boolean) returns int language plpgsql as $$
+declare n int;
+begin
+  execute format('update public.questions set %I = $1', col) using val;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+set local role authenticated;
+select pg_temp.login('b');
+select is(pg_temp.set_flag('is_hidden', true), 0, '参加者は質問を非表示にできない');
+select is(pg_temp.set_flag('is_answered', true), 0, '参加者は質問を回答済みにできない');
+
+select pg_temp.login('a');
+select is(pg_temp.set_flag('is_answered', true), 1, '主催者は回答済みにできる');
+select throws_ok($$ update public.questions set body = 'x' $$, '42501', null, '主催者でも本文は変えられない');
+select is(pg_temp.set_flag('is_hidden', true), 1, '主催者は非表示にできる');
+select is((select count(*)::int from public.questions), 1, '非表示の質問も主催者には見える');
+select throws_ok(
+  $$ insert into public.votes (question_id) select question_id from ctx $$,
+  '42501', null, '非表示の質問には投票できない');
+
+select pg_temp.login('b');
+select ok((select is_member and not visible from (
+  select exists (select 1 from public.rooms) as is_member,
+         exists (select 1 from public.questions) as visible) t), '非表示の質問は参加者に見えない');
+
+select pg_temp.login('a');
+select is(pg_temp.set_flag('is_hidden', false), 1, '主催者は再表示できる');
+select pg_temp.login('b');
+select is((select is_answered from public.questions), true, '再表示すると参加者にも見える');
+
+reset role;
+select results_eq(
+  $$ select m.payload - 'id' from realtime.messages m, ctx
+     where m.topic = 'room:' || ctx.room_id and m.event = 'question_hidden' $$,
+  $$ values ('{}'::jsonb) $$,
+  '非表示の配信は ID だけで、本文を含まない');
+select is(
+  (select count(*)::int from realtime.messages m, ctx
+   where m.topic = 'room:' || ctx.room_id and m.event = 'question'),
+  6, '回答済みと再表示は通常の質問として配信される');
 
 select * from finish();
 rollback;

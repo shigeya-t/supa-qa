@@ -1,28 +1,47 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Database } from './database.types.ts'
-import { QUESTION_COLUMNS, type Question, upsertQuestion } from './questions.ts'
-import { ensureSession, supabase } from './supabase.ts'
+import {
+  applyEvent,
+  type Moderation,
+  QUESTION_COLUMNS,
+  type Question,
+  type QuestionEvent,
+} from './questions.ts'
+import { ensureSession, supabase, useUser } from './supabase.ts'
 
 type Room = Database['public']['Tables']['rooms']['Row']
 type Status = 'loading' | 'ready' | 'not-found' | 'error'
 
 const UNIQUE_VIOLATION = '23505'
 
-/** コードでルームに参加し、質問一覧をリアルタイムに保つ */
+/** コードでルームに参加し、質問一覧と参加者数をリアルタイムに保つ */
 export function useRoom(code: string) {
+  const user = useUser()
+  const userId = user?.id
   const [status, setStatus] = useState<Status>('loading')
   const [live, setLive] = useState(false)
   const [room, setRoom] = useState<Room>()
   const [questions, setQuestions] = useState<Question[]>([])
   const [votedIds, setVotedIds] = useState<ReadonlySet<string>>(new Set())
+  const [onlineCount, setOnlineCount] = useState(0)
+  const isHost = !!room && room.host_id === userId
 
-  // 1. 匿名ユーザーとして参加する
+  // 1. 未ログインなら匿名ユーザーになる。結果は useUser に届く
   useEffect(() => {
+    if (user !== null) return
+    ensureSession().catch((e) => {
+      console.error(e)
+      setStatus('error')
+    })
+  }, [user])
+
+  // 2. ルームに参加する。別タブでのログインなどでユーザーが変わったら参加し直す
+  useEffect(() => {
+    if (!userId) return
     let cancelled = false
     setStatus('loading')
     setRoom(undefined)
     ;(async () => {
-      await ensureSession()
       const { data, error } = await supabase.rpc('join_room', { room_code: code }).maybeSingle()
       if (error) throw error
       if (cancelled) return
@@ -35,20 +54,20 @@ export function useRoom(code: string) {
     return () => {
       cancelled = true
     }
-  }, [code])
+  }, [code, userId])
 
-  // 2. 購読してから一覧を取得する。
+  // 3. 購読してから一覧を取得する。
   //    逆順だと、取得から購読開始までの間の変更を取りこぼす。
   //    再接続時にも SUBSCRIBED が来るので、切断中の変更はここで取り戻せる。
   useEffect(() => {
-    if (!room) return
+    if (!room || !userId) return
     const roomId = room.id
     let cancelled = false
     // 取得中に届いた配信。取得結果で上書きしないよう、後から適用し直す
-    let buffer: Question[] | null = null
+    let buffer: QuestionEvent[] | null = null
 
     async function load() {
-      const received: Question[] = []
+      const received: QuestionEvent[] = []
       buffer = received
       const [questionsResult, votesResult] = await Promise.all([
         supabase.from('questions').select(QUESTION_COLUMNS).eq('room_id', roomId),
@@ -62,23 +81,36 @@ export function useRoom(code: string) {
         setStatus((s) => (s === 'ready' ? s : 'error'))
         return
       }
-      setQuestions(received.reduce(upsertQuestion, questionsResult.data))
+      setQuestions(received.reduce((list, e) => applyEvent(list, e, isHost), questionsResult.data))
       setVotedIds(new Set(votesResult.data.map((v) => v.question_id)))
       setStatus('ready')
     }
 
-    const channel = supabase
-      .channel(`room:${roomId}`, { config: { private: true } })
+    function receive(event: QuestionEvent) {
+      buffer?.push(event)
+      setQuestions((list) => applyEvent(list, event, isHost))
+    }
+
+    // キーをユーザーIDにして、同じ人が複数タブを開いても1人と数える
+    const channel = supabase.channel(`room:${roomId}`, {
+      config: { private: true, presence: { key: userId } },
+    })
+    channel
       .on('broadcast', { event: 'question' }, ({ payload }) => {
-        const question = payload as Question
-        buffer?.push(question)
-        setQuestions((list) => upsertQuestion(list, question))
+        receive({ type: 'question', question: payload as Question })
+      })
+      .on('broadcast', { event: 'question_hidden' }, ({ payload }) => {
+        receive({ type: 'question_hidden', id: payload.id })
+      })
+      .on('presence', { event: 'sync' }, () => {
+        setOnlineCount(Object.keys(channel.presenceState()).length)
       })
       .subscribe((state, error) => {
         if (cancelled) return
         setLive(state === 'SUBSCRIBED')
         if (state === 'SUBSCRIBED') {
           void load()
+          void channel.track({})
           return
         }
         if (error) console.error(error)
@@ -90,7 +122,7 @@ export function useRoom(code: string) {
       cancelled = true
       void supabase.removeChannel(channel)
     }
-  }, [room])
+  }, [room, userId, isHost])
 
   const ask = useCallback(
     async (body: string, authorName: string) => {
@@ -122,5 +154,17 @@ export function useRoom(code: string) {
     })
   }, [])
 
-  return { status, live, room, questions, votedIds, ask, setVoted }
+  /** 主催者用。権限がなければ RLS で0行になり、single() がエラーにする */
+  const moderate = useCallback(async (questionId: string, change: Moderation) => {
+    const { error } = await supabase
+      .from('questions')
+      .update(change)
+      .eq('id', questionId)
+      .select('id')
+      .single()
+    if (error) throw error
+    setQuestions((list) => list.map((q) => (q.id === questionId ? { ...q, ...change } : q)))
+  }, [])
+
+  return { status, live, room, isHost, onlineCount, questions, votedIds, ask, setVoted, moderate }
 }

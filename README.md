@@ -1,7 +1,8 @@
 # supaqa
 
 Supabase の機能を活かしたサンプルアプリ「ライブQ&A」。
-ルームを作って参加コードを共有すると、参加者は登録なしで質問と投票ができ、全員の画面にすぐ反映されます。
+主催者がルームを作って参加コードを共有すると、参加者は登録なしで質問と投票ができ、全員の画面にすぐ反映されます。
+主催者は質問を「回答済み」や「非表示」にできます。
 
 API サーバーはなく、ブラウザ(Vite + React)から Supabase に直接つなぎます。
 
@@ -16,12 +17,18 @@ cp .env.example .env.local    # db:start の出力にある Publishable key を�
 npm run dev                   # http://localhost:5173
 ```
 
+ルームを作るには、トップページでメールアドレスを入力してログインします。ローカルではメールは実際には送られず、
+http://127.0.0.1:54324 (Mailpit)に届くので、そこでリンクを開きます。アドレスは `me@example.com` など何でも構いません。
+
 複数人の動きを試すには、通常ウィンドウとシークレットウィンドウで同じルームを開きます。
+
+以前の版を動かしていた場合は、`npm run db:stop` と `npm run db:start` で設定を読み直し、`npm run db:migrate` で DB を更新します(データは残ります)。
 
 | コマンド | 内容 |
 |---|---|
 | `npm test` | 画面側ロジックの単体テスト |
-| `npm run db:test` | 権限・投票・配信の DB テスト(pgTAP) |
+| `npm run db:test` | 権限・投票・管理・配信の DB テスト(pgTAP) |
+| `npm run db:migrate` | 新しいマイグレーションだけを適用(データは残る) |
 | `npm run db:reset` | ローカル DB を作り直す(データは消える) |
 | `npm run db:types` | スキーマ変更後に `src/database.types.ts` を再生成 |
 | `npm run build` | 型チェックと本番ビルド |
@@ -31,16 +38,21 @@ npm run dev                   # http://localhost:5173
 | 機能 | 使いどころ |
 |---|---|
 | 匿名認証 | 登録なしで参加者を区別する(`src/supabase.ts`) |
-| RLS + 列単位の権限 | コードで参加した人だけが読み書きできる。投稿者IDは誰にも見せない |
+| メールのログインリンク | 主催者を別の端末でも同じ人として扱う(`src/HostPanel.tsx`) |
+| RLS + 列単位の権限 | コードで参加した人だけが読み書きできる。投稿者IDは誰にも見せない。非表示の質問は主催者だけが読め、管理用の2列だけを更新できる |
 | DB 関数(RPC) | `create_room` / `join_room` |
 | 制約とトリガー | 主キーで1人1票を保証し、票数を集計する |
 | Realtime Broadcast | DB のトリガーから参加者限定の private チャンネルへ配信する |
+| Realtime Presence | 参加者数を表示する |
 
 DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` にあります。
 
 ## ホスト版の Supabase で使うとき
 
 - Authentication の設定で匿名サインインを有効にする。
+- Authentication の URL Configuration で、Site URL と Redirect URLs に公開先の URL を登録する。
+- 主催者へのメール送信用に、独自の SMTP を設定する。標準のメール送信は試用向けで、送れる数と宛先が限られる。
+- メールの文面は `supabase/templates/login.html` を Magic Link と Confirm signup の両方に設定する。
 - 匿名サインインには IP アドレスごとの回数制限がある。会場の Wi-Fi から一斉に参加すると同じ IP に見えるので、Rate Limits で上限を上げておく(ローカルでは `supabase/config.jsonc` で1時間1000回にしている)。
 - Realtime の設定で public チャンネルへのアクセスを無効にし、private だけにする。
 - 公開するなら、匿名ユーザーの大量作成を防ぐため CAPTCHA も有効にする。
@@ -48,8 +60,11 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 ## 今後の予定
 
 1. ~~ルーム作成、匿名参加、質問、投票~~
-2. 参加者数の表示、主催者による管理(回答済み、非表示)
+2. ~~参加者数の表示、主催者による管理(回答済み、非表示)~~
 3. 似た質問をまとめる(pgvector)
 4. 終了したルームを自動で締め切る(Cron)
 
-主催者も匿名ユーザーなので、ブラウザのデータを消すと主催者に戻れません。2 で主催者向けの機能を作るときに対応が必要です。
+## 仕様上の割り切り
+
+- 参加者数はブラウザの自己申告(Presence)なので、目安として扱う。
+- 参加者として使っていたブラウザで主催者ログインすると別のユーザーになり、匿名のときの投票は取り消せなくなる。

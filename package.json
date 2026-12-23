@@ -29,6 +29,7 @@
     "db:status": "supabase status",
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
-    "db:types": "supabase gen types --lang typescript --schema public > src/database.types.ts"
+    "db:types": "supabase gen types --lang typescript --schema public > src/database.types.ts",
+    "db:migrate": "supabase migration up"
   }
 }

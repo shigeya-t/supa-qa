@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "questions": {
                   Row: {
-                    "author_id": string,"author_name": string | null,"body": string,"created_at": string,"id": string,"room_id": string,"vote_count": number
+                    "author_id": string,"author_name": string | null,"body": string,"created_at": string,"id": string,"is_answered": boolean,"is_hidden": boolean,"room_id": string,"vote_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id"?: string,"author_name"?: string | null,"body": string,"created_at"?: string,"id"?: string,"room_id": string,"vote_count"?: number
+                    "author_id"?: string,"author_name"?: string | null,"body": string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id": string,"vote_count"?: number
                   }
                   Update: {
-                    "author_id"?: string,"author_name"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"room_id"?: string,"vote_count"?: number
+                    "author_id"?: string,"author_name"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id"?: string,"vote_count"?: number
                   }
                   Relationships: [
                     {
