@@ -2,6 +2,11 @@ import { withSupabase } from '@supabase/server'
 
 const MODEL = 'text-embedding-3-small' // 1536次元。変えるときは DB の vector(1536) も揃える
 
+// 短い日本語の質問をそのまま渡すと、意味より「〜ですか」などの言い回しの近さが強く出る。
+// 話題を問う説明文を付けると、同じ意図の質問が近づく。
+// 変えるときは、DB の private.similarity_threshold() も測り直すこと
+const toInput = (body: string) => `What topic is this audience question about? ${body}`
+
 // 未処理の質問をまとめて埋め込みに変え、DB に渡す。似た質問の判定は DB 側で行う。
 // 入力は受け取らず、何度呼んでも結果は同じ。DB(pg_net)から secret key で呼ばれる。
 export default {
@@ -16,7 +21,7 @@ export default {
     const response = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, input: questions.map((q: { body: string }) => q.body) }),
+      body: JSON.stringify({ model: MODEL, input: questions.map((q: { body: string }) => toInput(q.body)) }),
       signal: AbortSignal.timeout(20_000),
     }).catch((e: Error) => e)
     if (response instanceof Error) return fail('openai', response.message)
