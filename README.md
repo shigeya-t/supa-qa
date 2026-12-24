@@ -28,7 +28,7 @@ http://127.0.0.1:54324 (Mailpit)に届くので、そこでリンクを開きま
 
 ### 似た質問をまとめる(任意)
 
-質問文を OpenAI の `text-embedding-3-small` で埋め込みに変えて比べます。質問文は OpenAI に送られます。
+質問文を OpenAI の `text-embedding-3-large` で埋め込みに変えて比べます。質問文は OpenAI に送られます。
 
 ```sh
 cp supabase/functions/.env.example supabase/functions/.env   # OPENAI_API_KEY を書き込む
@@ -39,7 +39,7 @@ npm run ai:setup                                             # DB から Edge Fu
 `npm run db:reset` のあとは、もう一度 `npm run ai:setup` を実行します。
 まとまらないときは `docker logs supabase_edge_runtime_supasupa` にエラーが出ます。
 
-判定の厳しさは、DB 関数 `private.similarity_threshold()` の値で決まります。日本語の質問で測ったところ、同じ意図の質問のうち自動でまとまるのは半分弱でした。誤ってまとめることを避けるため、厳しめの値にしています。
+判定の厳しさは、DB 関数 `private.similarity_threshold()` の値で決まります。日本語の質問で測ったところ、同じ意図の質問のうち自動でまとまるのは7割ほどでした。誤ってまとめることを避けるため、厳しめの値にしています。
 
 ### コマンド
 

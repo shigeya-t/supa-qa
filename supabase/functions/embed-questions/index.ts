@@ -1,6 +1,7 @@
 import { withSupabase } from '@supabase/server'
 
-const MODEL = 'text-embedding-3-small' // 1536次元。変えるときは DB の vector(1536) も揃える
+const MODEL = 'text-embedding-3-large'
+const DIMENSIONS = 1536 // DB の vector(1536) と揃える。本来の3072次元でも精度はほぼ同じだった
 
 // 短い日本語の質問をそのまま渡すと、意味より「〜ですか」などの言い回しの近さが強く出る。
 // 話題を問う説明文を付けると、同じ意図の質問が近づく。
@@ -21,7 +22,7 @@ export default {
     const response = await fetch('https://api.openai.com/v1/embeddings', {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: MODEL, input: questions.map((q: { body: string }) => toInput(q.body)) }),
+      body: JSON.stringify({ model: MODEL, dimensions: DIMENSIONS, input: questions.map((q: { body: string }) => toInput(q.body)) }),
       signal: AbortSignal.timeout(20_000),
     }).catch((e: Error) => e)
     if (response instanceof Error) return fail('openai', response.message)

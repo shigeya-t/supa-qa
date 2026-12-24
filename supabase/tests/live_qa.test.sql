@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(74);
+select plan(76);
 
 -- 開発用の設定があっても、テスト中は Edge Function を呼ばない
 delete from vault.secrets where name in ('embed_function_url', 'embed_function_key');
@@ -258,6 +258,14 @@ select pg_temp.login('a');
 select lives_ok($$ select public.separate_question((select id from sim where name = 'A2')) $$, '主催者はまとめを外せる');
 reset role;
 select is(pg_temp.parent('A2'), null, 'まとめが外れる');
+
+-- 埋め込みの作り直し: B を A2 にまとめたあと、A2 が A に似ていると判定される状況を作る
+update public.questions set similar_to = (select id from sim where name = 'A2') where id = (select id from sim where name = 'B');
+delete from private.question_embeddings where question_id = (select id from sim where name = 'A2');
+select pg_temp.save('A2', 0);
+select is(pg_temp.parent('A2'), null, 'まとめ先になっている質問は、作り直しても動かない');
+select is(pg_temp.parent('B'), 'A2', '既存のまとまりは残る');
+update public.questions set similar_to = null where id = (select id from sim where name = 'B');
 
 -- 回答済み・非表示の質問にはまとめない
 update public.questions set is_answered = true where id in (select id from sim where name in ('A', 'A2'));
