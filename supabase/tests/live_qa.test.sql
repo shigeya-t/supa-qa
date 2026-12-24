@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(37);
+select plan(55);
 
 -- 準備: 主催者 a(ログイン済み) / 参加者 b(匿名) / 部外者 c(匿名)
 insert into auth.users (id, is_anonymous) values
@@ -129,6 +129,75 @@ select is(
   (select count(*)::int from realtime.messages m, ctx
    where m.topic = 'room:' || ctx.room_id and m.event = 'question'),
   6, '回答済みと再表示は通常の質問として配信される');
+
+-- 締め切り
+create function pg_temp.set_deadline(val timestamptz) returns int language plpgsql as $$
+declare n int;
+begin
+  update public.rooms set closes_at = val;
+  get diagnostics n = row_count;
+  return n;
+end;
+$$;
+
+select is(
+  (select closes_at from public.rooms r join ctx on r.id = ctx.room_id),
+  now() + interval '24 hours', '締め切りの初期値は24時間後');
+
+set local role authenticated;
+select pg_temp.login('b');
+select is(pg_temp.set_deadline(now()), 0, '参加者は締め切り日時を変えられない');
+
+select pg_temp.login('a');
+select is(
+  (select closes_at from public.create_room('別のルーム', now() + interval '1 hour')),
+  now() + interval '1 hour', '作成時に締め切り日時を指定できる');
+select throws_ok($$ update public.rooms set closed_at = now() $$, '42501', null, '締め切り状態は直接書けない');
+select throws_ok($$ update public.rooms set title = 'x' $$, '42501', null, '締め切り日時以外は変えられない');
+
+-- 期限切れなのに未処理、という Cron 実行直前の状態を作る(トリガーを通すと即時に締め切られるため)
+reset role;
+alter table public.rooms disable trigger apply_deadline;
+update public.rooms set closes_at = now() - interval '1 minute' where id = (select room_id from ctx);
+alter table public.rooms enable trigger apply_deadline;
+select lives_ok($$ select private.close_expired_rooms() $$, '自動締め切りを実行できる');
+select results_eq(
+  $$ select title, closed_at is not null from public.rooms where host_id::text like '%a' order by title $$,
+  $$ values ('別のルーム', false), ('勉強会', true) $$,
+  '期限を過ぎたルームだけが締め切られる');
+select is(
+  (select schedule || ' ' || command from cron.job where jobname = 'close-expired-rooms' and active),
+  '* * * * * select private.close_expired_rooms()', '毎分の Cron に登録されている');
+
+set local role authenticated;
+select pg_temp.login('b');
+select is((select count(*)::int from public.questions), 1, '締め切り後も質問は読める');
+select throws_ok(
+  $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
+  '42501', null, '締め切り後は質問できない');
+select throws_ok(
+  $$ insert into public.votes (question_id) select question_id from ctx $$,
+  '42501', null, '締め切り後は投票できない');
+
+select pg_temp.login('a');
+delete from public.votes;
+select is((select count(*)::int from public.votes), 1, '締め切り後は票を取り消せない');
+select is(pg_temp.set_flag('is_answered', false), 1, '締め切り後も主催者は質問を管理できる');
+select throws_ok($$ select private.close_expired_rooms() $$, '42501', null, '自動締め切りの関数は利用者から呼べない');
+
+select is(pg_temp.set_deadline(now() + interval '1 hour'), 2, '主催者は締め切りを未来に変えられる');
+select pg_temp.login('b');
+select lives_ok($$ insert into public.votes (question_id) select question_id from ctx $$, '再開すると投票できる');
+
+select pg_temp.login('a');
+update public.rooms set closes_at = 'now' where id = (select room_id from ctx);
+select isnt((select closed_at from public.rooms where id = (select room_id from ctx)), null, '現在の日時にすると即時に締め切られる');
+
+reset role;
+select is(
+  (select count(*)::int from realtime.messages m, ctx
+   where m.topic = 'room:' || ctx.room_id and m.event = 'room' and m.private),
+  4, '締め切りの変化が配信される');
 
 select * from finish();
 rollback;

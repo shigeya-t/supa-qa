@@ -47,14 +47,14 @@ isOneToOne: false
                   ]
                 },"rooms": {
                   Row: {
-                    "code": string,"created_at": string,"host_id": string,"id": string,"title": string
+                    "closed_at": string | null,"closes_at": string,"code": string,"created_at": string,"host_id": string,"id": string,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "code": string,"created_at"?: string,"host_id": string,"id"?: string,"title": string
+                    "closed_at"?: string | null,"closes_at"?: string,"code": string,"created_at"?: string,"host_id": string,"id"?: string,"title": string
                   }
                   Update: {
-                    "code"?: string,"created_at"?: string,"host_id"?: string,"id"?: string,"title"?: string
+                    "closed_at"?: string | null,"closes_at"?: string,"code"?: string,"created_at"?: string,"host_id"?: string,"id"?: string,"title"?: string
                   }
                   Relationships: [
                     
@@ -86,8 +86,10 @@ isOneToOne: false
           }
           Functions: {
             "create_room":
-{ Args: { "title": string }; Returns: {
-              "code": string,
+{ Args: { "closes_at"?: string,"title": string }; Returns: {
+              "closed_at": string | null,
+"closes_at": string,
+"code": string,
 "created_at": string,
 "host_id": string,
 "id": string,
@@ -101,7 +103,9 @@ isOneToOne: false
       } },
 "join_room":
 { Args: { "room_code": string }; Returns: {
-              "code": string,
+              "closed_at": string | null,
+"closes_at": string,
+"code": string,
 "created_at": string,
 "host_id": string,
 "id": string,

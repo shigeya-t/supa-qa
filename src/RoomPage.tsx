@@ -1,12 +1,16 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { type Moderation, type Question, type SortKey, sortQuestions } from './questions.ts'
+import { DeadlineForm } from './DeadlineForm.tsx'
+import { formatDateTime } from './time.ts'
 import { useRoom } from './useRoom.ts'
 
 export function RoomPage() {
   const { code = '' } = useParams()
-  const { status, live, room, isHost, onlineCount, questions, votedIds, ask, setVoted, moderate } =
-    useRoom(code)
+  const {
+    status, live, room, isHost, onlineCount, questions, votedIds,
+    ask, setVoted, moderate, setDeadline,
+  } = useRoom(code)
   const [sortKey, setSortKey] = useState<SortKey>('popular')
 
   if (status === 'not-found') {
@@ -25,6 +29,7 @@ export function RoomPage() {
   }
   if (status === 'loading' || !room) return <main><p className="muted">読み込み中…</p></main>
 
+  const closed = room.closed_at !== null
   return (
     <main>
       <Link className="home-link" to="/">ライブQ&A</Link>
@@ -33,15 +38,31 @@ export function RoomPage() {
           <h1>{room.title}</h1>
           <p className="muted">
             参加コード <strong className="code">{room.code}</strong>
+            {!closed && <>・{formatDateTime(room.closes_at)} に締め切り</>}
             {live && onlineCount > 0 && <>・{onlineCount}人が参加中</>}
-            {isHost && <>・あなたが主催者です</>}
+            {isHost && <>・<span className="nowrap">あなたが主催者です</span></>}
           </p>
         </div>
         <CopyLinkButton />
       </header>
       {!live && <p role="status" className="notice">再接続しています。最新の状態ではない可能性があります。</p>}
 
-      <AskForm onAsk={ask} />
+      {closed ? (
+        <p role="status" className="notice">
+          このルームは締め切られました。質問と投票はできませんが、一覧は引き続き見られます。
+        </p>
+      ) : (
+        <AskForm onAsk={ask} />
+      )}
+      {isHost && (
+        // 状態が変わったら入力欄の初期値を入れ直す
+        <DeadlineForm
+          key={`${room.closes_at} ${closed}`}
+          closesAt={room.closes_at}
+          closed={closed}
+          onChange={setDeadline}
+        />
+      )}
 
       <div className="list-header">
         <h2>質問 {questions.filter((q) => !q.is_hidden).length}件</h2>
@@ -51,7 +72,7 @@ export function RoomPage() {
         </div>
       </div>
       {questions.length === 0 ? (
-        <p className="empty">まだ質問がありません。最初の質問を送ってみましょう。</p>
+        <p className="empty">{closed ? '質問はありませんでした。' : 'まだ質問がありません。最初の質問を送ってみましょう。'}</p>
       ) : (
         <ul className="questions">
           {sortQuestions(questions, sortKey).map((q) => (
@@ -59,6 +80,7 @@ export function RoomPage() {
               key={q.id}
               question={q}
               voted={votedIds.has(q.id)}
+              closed={closed}
               onVote={setVoted}
               onModerate={isHost ? moderate : undefined}
             />
@@ -147,9 +169,10 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
   )
 }
 
-function QuestionItem({ question, voted, onVote, onModerate }: {
+function QuestionItem({ question, voted, closed, onVote, onModerate }: {
   question: Question
   voted: boolean
+  closed: boolean
   onVote: (id: string, voted: boolean) => Promise<void>
   /** 主催者のときだけ渡す */
   onModerate?: (id: string, change: Moderation) => Promise<void>
@@ -178,7 +201,7 @@ function QuestionItem({ question, voted, onVote, onModerate }: {
         className="vote"
         aria-pressed={voted}
         aria-label={`「${question.body}」に投票(現在${question.vote_count}票)`}
-        disabled={busy || is_hidden}
+        disabled={busy || is_hidden || closed}
         onClick={() => run(() => onVote(id, !voted))}
       >
         <span aria-hidden>▲</span>

@@ -2,6 +2,7 @@ import type { User } from '@supabase/supabase-js'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import type { Database } from './database.types.ts'
+import { formatDateTime, hoursFromNow, toLocalInput } from './time.ts'
 import { loginLinkFailed, supabase, useUser } from './supabase.ts'
 
 type Room = Database['public']['Tables']['rooms']['Row']
@@ -80,6 +81,7 @@ function HostRooms({ user }: { user: User }) {
   const navigate = useNavigate()
   const [rooms, setRooms] = useState<Room[]>([])
   const [title, setTitle] = useState('')
+  const [closesAt, setClosesAt] = useState(() => toLocalInput(hoursFromNow(24)))
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState('')
 
@@ -107,7 +109,10 @@ function HostRooms({ user }: { user: User }) {
     event.preventDefault()
     setCreating(true)
     setError('')
-    const { data, error } = await supabase.rpc('create_room', { title })
+    const { data, error } = await supabase.rpc('create_room', {
+      title,
+      closes_at: new Date(closesAt).toISOString(),
+    })
     if (error) {
       console.error(error)
       setError('ルームを作成できませんでした。時間をおいてもう一度お試しください。')
@@ -121,16 +126,25 @@ function HostRooms({ user }: { user: User }) {
     <section className="card">
       <form onSubmit={create}>
         <label htmlFor="title">新しいルームの名前</label>
-        <div className="row">
+        <input
+          id="title"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="12月の勉強会"
+          maxLength={80}
+          required
+        />
+        <label className="second-label" htmlFor="closes-at">自動で締め切る日時</label>
+        <div className="row wrap">
           <input
-            id="title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="12月の勉強会"
-            maxLength={80}
+            id="closes-at"
+            type="datetime-local"
+            value={closesAt}
+            min={toLocalInput(new Date())}
+            onChange={(e) => setClosesAt(e.target.value)}
             required
           />
-          <button className="secondary" disabled={creating || !title.trim()}>
+          <button className="secondary" disabled={creating || !title.trim() || !closesAt}>
             {creating ? '作成中…' : 'ルームを作る'}
           </button>
         </div>
@@ -144,7 +158,9 @@ function HostRooms({ user }: { user: User }) {
             {rooms.map((r) => (
               <li key={r.id}>
                 <Link to={`/r/${r.code}`}>{r.title}</Link>
-                <span className="muted">{new Date(r.created_at).toLocaleDateString('ja-JP')}</span>
+                <span className="muted">
+                  {r.closed_at ? '締め切り済み' : `${formatDateTime(r.closes_at)} に締め切り`}
+                </span>
               </li>
             ))}
           </ul>
