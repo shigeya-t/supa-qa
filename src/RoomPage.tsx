@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { type Moderation, type Question, type SortKey, sortQuestions } from './questions.ts'
+import {
+  groupQuestions, type Moderation, type Question, type QuestionGroup, type SortKey, sortGroups, totalVotes,
+} from './questions.ts'
 import { DeadlineForm } from './DeadlineForm.tsx'
 import { formatDateTime } from './time.ts'
 import { useRoom } from './useRoom.ts'
@@ -9,7 +11,7 @@ export function RoomPage() {
   const { code = '' } = useParams()
   const {
     status, live, room, isHost, onlineCount, questions, votedIds,
-    ask, setVoted, moderate, setDeadline,
+    ask, setVoted, moderate, separate, setDeadline,
   } = useRoom(code)
   const [sortKey, setSortKey] = useState<SortKey>('popular')
 
@@ -75,14 +77,14 @@ export function RoomPage() {
         <p className="empty">{closed ? '質問はありませんでした。' : 'まだ質問がありません。最初の質問を送ってみましょう。'}</p>
       ) : (
         <ul className="questions">
-          {sortQuestions(questions, sortKey).map((q) => (
-            <QuestionItem
-              key={q.id}
-              question={q}
-              voted={votedIds.has(q.id)}
+          {sortGroups(groupQuestions(questions), sortKey).map((group) => (
+            <QuestionGroupItem
+              key={group.question.id}
+              group={group}
+              votedIds={votedIds}
               closed={closed}
               onVote={setVoted}
-              onModerate={isHost ? moderate : undefined}
+              host={isHost ? { moderate, separate } : undefined}
             />
           ))}
         </ul>
@@ -169,13 +171,66 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
   )
 }
 
-function QuestionItem({ question, voted, closed, onVote, onModerate }: {
+type HostActions = {
+  moderate: (ids: string[], change: Moderation) => Promise<void>
+  separate: (id: string) => Promise<void>
+}
+type Action = { label: string; run: () => Promise<void> }
+
+function QuestionGroupItem({ group, votedIds, closed, onVote, host }: {
+  group: QuestionGroup
+  votedIds: ReadonlySet<string>
+  closed: boolean
+  onVote: (id: string, voted: boolean) => Promise<void>
+  /** 主催者のときだけ渡す */
+  host?: HostActions
+}) {
+  const { question, similar } = group
+  const { is_answered, is_hidden } = question
+
+  const hide = (q: Question): Action => ({
+    label: q.is_hidden ? '再表示する' : '非表示にする',
+    run: () => host!.moderate([q.id], { is_hidden: !q.is_hidden }),
+  })
+  // 回答済みは、似た質問もまとめて切り替える
+  const answer: Action = {
+    label: is_answered ? '未回答に戻す' : '回答済みにする',
+    run: () => host!.moderate([question, ...similar].map((q) => q.id), { is_answered: !is_answered }),
+  }
+  const separate = (q: Question): Action => ({ label: 'まとめから外す', run: () => host!.separate(q.id) })
+
+  const item = (q: Question, actions: Action[]) => (
+    <QuestionItem
+      question={q}
+      voted={votedIds.has(q.id)}
+      closed={closed}
+      onVote={onVote}
+      actions={host ? actions : []}
+    />
+  )
+  return (
+    <li className={`card${is_answered || is_hidden ? ' done' : ''}`}>
+      {item(question, [answer, hide(question)])}
+      {similar.length > 0 && (
+        <details className="similar">
+          <summary>似た質問 {similar.length}件(合計{totalVotes(group)}票)</summary>
+          <ul>
+            {similar.map((q) => (
+              <li key={q.id}>{item(q, [separate(q), hide(q)])}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </li>
+  )
+}
+
+function QuestionItem({ question, voted, closed, onVote, actions }: {
   question: Question
   voted: boolean
   closed: boolean
   onVote: (id: string, voted: boolean) => Promise<void>
-  /** 主催者のときだけ渡す */
-  onModerate?: (id: string, change: Moderation) => Promise<void>
+  actions: Action[]
 }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -196,7 +251,7 @@ function QuestionItem({ question, voted, closed, onVote, onModerate }: {
 
   const time = new Date(question.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
   return (
-    <li className={`card question${is_answered || is_hidden ? ' done' : ''}`}>
+    <div className="question">
       <button
         className="vote"
         aria-pressed={voted}
@@ -214,18 +269,15 @@ function QuestionItem({ question, voted, closed, onVote, onModerate }: {
           {is_answered && <span className="tag">回答済み</span>}
           {is_hidden && <span className="tag">非表示中(主催者だけに見えています)</span>}
         </p>
-        {onModerate && (
+        {actions.length > 0 && (
           <div className="actions">
-            <button className="link" disabled={busy} onClick={() => run(() => onModerate(id, { is_answered: !is_answered }))}>
-              {is_answered ? '未回答に戻す' : '回答済みにする'}
-            </button>
-            <button className="link" disabled={busy} onClick={() => run(() => onModerate(id, { is_hidden: !is_hidden }))}>
-              {is_hidden ? '再表示する' : '非表示にする'}
-            </button>
+            {actions.map(({ label, run: action }) => (
+              <button key={label} className="link" disabled={busy} onClick={() => run(action)}>{label}</button>
+            ))}
           </div>
         )}
         {failed && <p role="alert" className="error">反映できませんでした。もう一度お試しください。</p>}
       </div>
-    </li>
+    </div>
   )
 }

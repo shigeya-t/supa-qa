@@ -176,16 +176,23 @@ export function useRoom(code: string) {
     })
   }, [])
 
-  /** 主催者用。権限がなければ RLS で0行になり、single() がエラーにする */
-  const moderate = useCallback(async (questionId: string, change: Moderation) => {
-    const { error } = await supabase
+  /** 主催者用。権限がなければ RLS で0行になるので、エラーとして扱う */
+  const moderate = useCallback(async (questionIds: string[], change: Moderation) => {
+    const { data, error } = await supabase
       .from('questions')
       .update(change)
-      .eq('id', questionId)
+      .in('id', questionIds)
       .select('id')
-      .single()
     if (error) throw error
-    setQuestions((list) => list.map((q) => (q.id === questionId ? { ...q, ...change } : q)))
+    if (data.length === 0) throw new Error('質問を更新できませんでした')
+    setQuestions((list) => list.map((q) => (questionIds.includes(q.id) ? { ...q, ...change } : q)))
+  }, [])
+
+  /** 主催者用。似た質問のまとまりから外す */
+  const separate = useCallback(async (questionId: string) => {
+    const { error } = await supabase.rpc('separate_question', { question_id: questionId })
+    if (error) throw error
+    setQuestions((list) => list.map((q) => (q.id === questionId ? { ...q, similar_to: null } : q)))
   }, [])
 
   /** 主催者用。過去や現在なら即時に締め切り、未来なら受付中になる */
@@ -205,5 +212,5 @@ export function useRoom(code: string) {
     [roomId],
   )
 
-  return { status, live, room, isHost, onlineCount, questions, votedIds, ask, setVoted, moderate, setDeadline }
+  return { status, live, room, isHost, onlineCount, questions, votedIds, ask, setVoted, moderate, separate, setDeadline }
 }

@@ -85,9 +85,14 @@ button.link { padding: 0; border: 0; background: none; color: var(--accent); fon
 .questions { margin: 0; padding: 0; list-style: none; }
 .question { display: flex; gap: 1rem; align-items: flex-start; }
 .question .content { flex: 1; min-width: 0; }
-.question.done { background: transparent; }
-.question.done .body { color: var(--muted); }
+li.done { background: transparent; }
+li.done .body { color: var(--muted); }
 .tag { margin-left: 0.5rem; padding: 0.1rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; }
+.similar { margin-top: 0.75rem; }
+.similar summary { width: fit-content; color: var(--accent); font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.similar ul { margin: 0; padding: 0; list-style: none; }
+.similar li { padding-top: 0.75rem; }
+.similar li + li { margin-top: 0.75rem; border-top: 1px solid var(--border); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-top: 0.4rem; font-size: 0.875rem; }
 .question .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .vote {

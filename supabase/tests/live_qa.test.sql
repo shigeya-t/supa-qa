@@ -1,6 +1,9 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(55);
+select plan(74);
+
+-- 開発用の設定があっても、テスト中は Edge Function を呼ばない
+delete from vault.secrets where name in ('embed_function_url', 'embed_function_key');
 
 -- 準備: 主催者 a(ログイン済み) / 参加者 b(匿名) / 部外者 c(匿名)
 insert into auth.users (id, is_anonymous) values
@@ -198,6 +201,77 @@ select is(
   (select count(*)::int from realtime.messages m, ctx
    where m.topic = 'room:' || ctx.room_id and m.event = 'room' and m.private),
   4, '締め切りの変化が配信される');
+
+-- 似た質問をまとめる
+-- 埋め込みの代わりに、先頭2次元だけを使った単位ベクトルを使う(角度が近いほど似ている)
+create function pg_temp.vec(degrees double precision) returns jsonb language sql as $$
+  select jsonb_agg(case i when 1 then cosd(degrees) when 2 then sind(degrees) else 0 end order by i)
+  from generate_series(1, 1536) i;
+$$;
+create temp table sim (name text primary key, id uuid default gen_random_uuid(), room_id uuid);
+insert into sim (name) values ('A'), ('A2'), ('A3'), ('B'), ('ほか');
+grant all on sim to authenticated, service_role;
+create function pg_temp.save(n text, degrees double precision) returns void language sql as $$
+  select public.save_question_embeddings(
+    jsonb_build_array(jsonb_build_object('id', (select id from sim where name = n), 'embedding', pg_temp.vec(degrees))));
+$$;
+create function pg_temp.parent(n text) returns text language sql as $$
+  select p.name from sim s join public.questions q on q.id = s.id left join sim p on p.id = q.similar_to where s.name = n;
+$$;
+
+update public.rooms set closes_at = now() + interval '1 hour';
+delete from public.questions;
+update sim set room_id = (select room_id from ctx);
+update sim set room_id = (select id from public.rooms where title = '別のルーム') where name = 'ほか';
+select lives_ok($$
+  insert into public.questions (id, room_id, body, author_id, created_at)
+  select id, room_id, name, '00000000-0000-0000-0000-00000000000b', now() from sim $$,
+  'Vault が未設定でも質問できる');
+
+set local role authenticated;
+select pg_temp.login('a');
+select throws_ok($$ select * from public.get_pending_questions() $$, '42501', null, '利用者は未処理の質問を取得できない');
+select throws_ok($$ select public.save_question_embeddings('[]') $$, '42501', null, '利用者は埋め込みを保存できない');
+select throws_ok($$ update public.questions set similar_to = null $$, '42501', null, 'まとめ先は直接書けない');
+
+set local role service_role;
+select is((select count(*)::int from public.get_pending_questions()), 5, '埋め込みのない質問が未処理になる');
+select lives_ok($$ select pg_temp.save('A', 0) $$, 'Edge Function から保存できる');
+
+reset role;
+select pg_temp.save('ほか', 0);
+select is(pg_temp.parent('ほか'), null, '別のルームの質問とはまとめない');
+select pg_temp.save('A2', 40);
+select is(pg_temp.parent('A2'), 'A', '似た質問はまとめられる');
+select pg_temp.save('A3', 80);
+select is(pg_temp.parent('A3'), null, 'A2 に似ていても A に似ていなければ、数珠つなぎにしない');
+select pg_temp.save('B', 180);
+select is(pg_temp.parent('B'), null, '似ていない質問はまとめない');
+select is((select count(*)::int from public.get_pending_questions()), 0, '処理済みは未処理に残らない');
+select lives_ok($$ select pg_temp.save('A2', 180) $$, '重複して呼ばれてもエラーにならない');
+select is(pg_temp.parent('A2'), 'A', '重複した呼び出しでは結果が変わらない');
+
+set local role authenticated;
+select pg_temp.login('b');
+select throws_ok($$ select public.separate_question((select id from sim where name = 'A2')) $$, '42501', null, '参加者はまとめを外せない');
+select pg_temp.login('a');
+select lives_ok($$ select public.separate_question((select id from sim where name = 'A2')) $$, '主催者はまとめを外せる');
+reset role;
+select is(pg_temp.parent('A2'), null, 'まとめが外れる');
+
+-- 回答済み・非表示の質問にはまとめない
+update public.questions set is_answered = true where id in (select id from sim where name in ('A', 'A2'));
+update public.questions set is_hidden = true where id = (select id from sim where name = 'A3');
+delete from private.question_embeddings where question_id = (select id from sim where name = 'B');
+select pg_temp.save('B', 40);
+select is(pg_temp.parent('B'), null, '回答済みと非表示の質問にはまとめない');
+
+-- 呼び出し
+select is((select count(*)::int from net.http_request_queue), 0, 'Vault が未設定なら Edge Function を呼ばない');
+select vault.create_secret('http://127.0.0.1:9/', 'embed_function_url'), vault.create_secret('k', 'embed_function_key');
+insert into public.questions (room_id, body, author_id)
+  select room_id, 'x', '00000000-0000-0000-0000-00000000000b' from ctx;
+select is((select count(*)::int from net.http_request_queue where url = 'http://127.0.0.1:9/'), 1, '設定すると投稿時に Edge Function を呼ぶ');
 
 select * from finish();
 rollback;

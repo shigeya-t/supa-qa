@@ -7,14 +7,14 @@ export type Database = {
           Tables: {
             "questions": {
                   Row: {
-                    "author_id": string,"author_name": string | null,"body": string,"created_at": string,"id": string,"is_answered": boolean,"is_hidden": boolean,"room_id": string,"vote_count": number
+                    "author_id": string,"author_name": string | null,"body": string,"created_at": string,"id": string,"is_answered": boolean,"is_hidden": boolean,"room_id": string,"similar_to": string | null,"vote_count": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id"?: string,"author_name"?: string | null,"body": string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id": string,"vote_count"?: number
+                    "author_id"?: string,"author_name"?: string | null,"body": string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id": string,"similar_to"?: string | null,"vote_count"?: number
                   }
                   Update: {
-                    "author_id"?: string,"author_name"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id"?: string,"vote_count"?: number
+                    "author_id"?: string,"author_name"?: string | null,"body"?: string,"created_at"?: string,"id"?: string,"is_answered"?: boolean,"is_hidden"?: boolean,"room_id"?: string,"similar_to"?: string | null,"vote_count"?: number
                   }
                   Relationships: [
                     {
@@ -22,6 +22,12 @@ export type Database = {
       columns: ["room_id"]
 isOneToOne: false
       referencedRelation: "rooms"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "questions_similar_to_fkey"
+      columns: ["similar_to"]
+isOneToOne: false
+      referencedRelation: "questions"
       referencedColumns: ["id"]
     }
                   ]
@@ -101,6 +107,11 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"get_pending_questions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "body": string,"id": string
+            }[]
+                           },
 "join_room":
 { Args: { "room_code": string }; Returns: {
               "closed_at": string | null,
@@ -116,7 +127,13 @@ isOneToOne: false
         to: "rooms"
         isOneToOne: false
         isSetofReturn: true
-      } }
+      } },
+"save_question_embeddings":
+{ Args: { "items": Json }; Returns: undefined
+                           },
+"separate_question":
+{ Args: { "question_id": string }; Returns: undefined
+                           }
           }
           Enums: {
             [_ in never]: never
