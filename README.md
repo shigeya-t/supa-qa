@@ -1,4 +1,4 @@
-# supaqa
+# supa-qa
 
 Supabase の機能を活かしたサンプルアプリ「ライブQ&A」。
 主催者がルームを作って参加コードを共有すると、参加者は登録なしで質問と投票ができ、全員の画面にすぐ反映されます。
@@ -69,24 +69,32 @@ npm run ai:setup                                             # DB から Edge Fu
 
 DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` にあります。
 
-## ホスト版の Supabase で使うとき
+## 公開する
 
-- Authentication の設定で匿名サインインを有効にする。
-- Authentication の URL Configuration で、Site URL と Redirect URLs に公開先の URL を登録する。
-- 主催者へのメール送信用に、独自の SMTP を設定する。標準のメール送信は試用向けで、送れる数と宛先が限られる。
-- メールの文面は `supabase/templates/login.html` を Magic Link と Confirm signup の両方に設定する。
-- 似た質問をまとめるには、次の3つを行う。
-  1. `npx supabase functions deploy embed-questions`
-  2. `npx supabase secrets set --env-file supabase/functions/.env`
-  3. SQL Editor で、呼び出し先と Secret key を Vault に登録する。
+画面は Vercel、DB と Edge Function は GitHub Actions(`.github/workflows/ci.yml`)が、`main` への取り込みごとに反映します。最初に一度だけ、次の設定をします。
 
-     ```sql
-     select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/embed-questions', 'embed_function_url');
-     select vault.create_secret('<Secret key>', 'embed_function_key');
-     ```
-- 匿名サインインには IP アドレスごとの回数制限がある。会場の Wi-Fi から一斉に参加すると同じ IP に見えるので、Rate Limits で上限を上げておく(ローカルでは `supabase/config.jsonc` で1時間1000回にしている)。
-- Realtime の設定で public チャンネルへのアクセスを無効にし、private だけにする。
-- 公開するなら、匿名ユーザーの大量作成を防ぐため CAPTCHA も有効にする。
+1. **Supabase**: [新しいプロジェクト](https://supabase.com/dashboard/new)を作る。リージョンは Northeast Asia (Tokyo)。
+2. **Vercel**: [このリポジトリを取り込み](https://vercel.com/new)、Environment Variables に次の2つを入れて公開する。
+   - `VITE_SUPABASE_URL`: `https://<Project ID>.supabase.co`
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase の Settings → API Keys にある Publishable key(`sb_publishable_` で始まるほう)
+3. **GitHub**: リポジトリの Settings → Secrets and variables → Actions に登録する。
+
+   | 種類 | 名前 | 値 |
+   |---|---|---|
+   | Variables | `SUPABASE_PROJECT_REF` | Supabase の Project ID(英小文字20文字) |
+   | Variables | `SITE_URL` | Vercel の公開 URL。`https://example.vercel.app` の形で、末尾の `/` は付けない |
+   | Secrets | `SUPABASE_ACCESS_TOKEN` | [Supabase のアクセストークン](https://supabase.com/dashboard/account/tokens) |
+   | Secrets | `OPENAI_API_KEY` | 任意。似た質問をまとめるときだけ |
+
+4. GitHub の Actions →「テストと公開」→ Run workflow で反映する。
+
+認証の設定(匿名サインイン、回数制限、メールの文面)は `supabase/config.jsonc` の内容で上書きされるので、管理画面ではなくこのファイルで変えます。
+
+### 広く公開する前に
+
+- **メール送信**: 標準のメール送信は試用向けで、届くのは Supabase の組織のメンバーだけ。ほかの人も主催者にするには、独自の SMTP を設定し、`email_sent`(1時間に送れる数)を上げる。
+- **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため有効にする。画面側の対応も必要。
+- **Realtime**: Settings で public チャンネルへのアクセスを無効にし、private だけにする。
 
 ## 今後の予定
 

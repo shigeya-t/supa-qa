@@ -513,5 +513,18 @@
       "import_map": "./functions/embed-questions/deno.json",
       "entrypoint": "./functions/embed-questions/index.ts"
     }
+  },
+  // ホスト版だけの上書き。GitHub Actions の config push で使う(.github/workflows/ci.yml)
+  "remotes": {
+    "production": {
+      // 仮の値。公開時にワークフローが実際の Project ID に差し替える
+      // (env() にすると、未設定のローカルで CLI が起動しなくなる)
+      "project_id": "productionprojectref",
+      "auth": {
+        // Site URL と同じホストへのリダイレクトは許可されるので、ほかの URL は足さない
+        "site_url": "env(SITE_URL)",
+        "additional_redirect_urls": []
+      }
+    }
   }
 }
