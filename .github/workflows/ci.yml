@@ -1,0 +1,73 @@
+name: テストと公開
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # DB テストに要らないサービスは起動しない
+      - run: npx supabase start -x imgproxy,storage-api,studio,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > /dev/null
+      - run: npm run db:test
+
+  # Supabase へ反映する。画面は Vercel が main から自動で公開する
+  deploy:
+    needs: test
+    # 公開先を設定するまでは何もしない
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SUPABASE_PROJECT_REF != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 反映の途中で次の反映が始まらないよう、順番に実行する
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - name: 設定を確かめる
+        run: |
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::Secrets に SUPABASE_ACCESS_TOKEN がありません"; exit 1; }
+          [[ "$SITE_URL" =~ ^https://[^/]+$ ]] || { echo "::error::Variables の SITE_URL は https://example.vercel.app の形(末尾の / なし)にしてください"; exit 1; }
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 公開用の設定に Project ID を入れる
+        run: |
+          [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z]{20}$ ]] || { echo "::error::Variables の SUPABASE_PROJECT_REF は英小文字20文字にしてください"; exit 1; }
+          sed -i "s/productionprojectref/$SUPABASE_PROJECT_REF/" supabase/config.jsonc
+          npx supabase config validate
+      - name: DB のマイグレーション
+        run: npx supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: 認証などの設定
+        run: npx supabase config push --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: Edge Function
+        run: npx supabase functions deploy embed-questions --use-api --remote="$SUPABASE_PROJECT_REF" --yes
+      - name: 似た質問をまとめる機能(OPENAI_API_KEY があるときだけ)
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [ -z "$OPENAI_API_KEY" ]; then echo "OPENAI_API_KEY がないので有効にしません"; exit 0; fi
+          printf 'OPENAI_API_KEY=%s\n' "$OPENAI_API_KEY" > "$RUNNER_TEMP/functions.env"
+          npx supabase secrets set --env-file "$RUNNER_TEMP/functions.env" --remote="$SUPABASE_PROJECT_REF" --yes
+          node scripts/setup-embeddings.mjs "$SUPABASE_PROJECT_REF"
