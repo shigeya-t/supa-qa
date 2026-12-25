@@ -1,1 +1,104 @@
-# supasupa
+# supaqa
+
+Supabase の機能を活かしたサンプルアプリ「ライブQ&A」。
+主催者がルームを作って参加コードを共有すると、参加者は登録なしで質問と投票ができ、全員の画面にすぐ反映されます。
+主催者は質問を「回答済み」や「非表示」にできます。
+ルームは決めた日時に自動で締め切られ、その後は閲覧だけになります。
+似た質問は自動でまとまります(OpenAI の API キーが必要。なくてもほかの機能は使えます)。
+
+API サーバーはなく、ブラウザ(Vite + React)から Supabase に直接つなぎます。
+
+## 動かし方
+
+Node.js 22 以上と Docker が必要です。
+
+```sh
+npm install
+npm run db:start              # ローカルの Supabase を起動し、マイグレーションを適用
+cp .env.example .env.local    # db:start の出力にある Publishable key を書き込む
+npm run dev                   # http://localhost:5173
+```
+
+ルームを作るには、トップページでメールアドレスを入力してログインします。ローカルではメールは実際には送られず、
+http://127.0.0.1:54324 (Mailpit)に届くので、そこでリンクを開きます。アドレスは `me@example.com` など何でも構いません。
+
+複数人の動きを試すには、通常ウィンドウとシークレットウィンドウで同じルームを開きます。
+
+以前の版を動かしていた場合は、`npm run db:stop` と `npm run db:start` で設定を読み直し、`npm run db:migrate` で DB を更新します(データは残ります)。
+
+### 似た質問をまとめる(任意)
+
+質問文を OpenAI の `text-embedding-3-large` で埋め込みに変えて比べます。質問文は OpenAI に送られます。
+
+```sh
+cp supabase/functions/.env.example supabase/functions/.env   # OPENAI_API_KEY を書き込む
+npm run db:stop && npm run db:start                          # キーを読み込む
+npm run ai:setup                                             # DB から Edge Function を呼べるようにする
+```
+
+`npm run db:reset` のあとは、もう一度 `npm run ai:setup` を実行します。
+まとまらないときは `docker logs supabase_edge_runtime_supasupa` にエラーが出ます。
+
+判定の厳しさは、DB 関数 `private.similarity_threshold()` の値で決まります。日本語の質問で測ったところ、同じ意図の質問のうち自動でまとまるのは7割ほどでした。誤ってまとめることを避けるため、厳しめの値にしています。
+
+### コマンド
+
+| コマンド | 内容 |
+|---|---|
+| `npm test` | 画面側ロジックの単体テスト |
+| `npm run db:test` | 権限・投票・管理・締め切り・配信の DB テスト(pgTAP) |
+| `npm run db:migrate` | 新しいマイグレーションだけを適用(データは残る) |
+| `npm run db:reset` | ローカル DB を作り直す(データは消える) |
+| `npm run db:types` | スキーマ変更後に `src/database.types.ts` を再生成 |
+| `npm run build` | 型チェックと本番ビルド |
+
+## 使っている Supabase の機能
+
+| 機能 | 使いどころ |
+|---|---|
+| 匿名認証 | 登録なしで参加者を区別する(`src/supabase.ts`) |
+| メールのログインリンク | 主催者を別の端末でも同じ人として扱う(`src/HostPanel.tsx`) |
+| RLS + 列単位の権限 | コードで参加した人だけが読み書きできる。投稿者IDは誰にも見せない。非表示の質問は主催者だけが読め、管理用の2列だけを更新できる |
+| DB 関数(RPC) | `create_room` / `join_room` |
+| 制約とトリガー | 主キーで1人1票を保証し、票数を集計する |
+| Realtime Broadcast | DB のトリガーから参加者限定の private チャンネルへ配信する |
+| Realtime Presence | 参加者数を表示する |
+| Cron | 期限を過ぎたルームを毎分締め切り、開いている画面に知らせる。失敗した埋め込みも再試行する |
+| pgvector | 質問どうしの意味の近さを比べる |
+| Edge Functions + pg_net + Vault | 投稿をきっかけに DB から関数を呼び、OpenAI で埋め込みを作る(`supabase/functions/embed-questions/`) |
+
+DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` にあります。
+
+## ホスト版の Supabase で使うとき
+
+- Authentication の設定で匿名サインインを有効にする。
+- Authentication の URL Configuration で、Site URL と Redirect URLs に公開先の URL を登録する。
+- 主催者へのメール送信用に、独自の SMTP を設定する。標準のメール送信は試用向けで、送れる数と宛先が限られる。
+- メールの文面は `supabase/templates/login.html` を Magic Link と Confirm signup の両方に設定する。
+- 似た質問をまとめるには、次の3つを行う。
+  1. `npx supabase functions deploy embed-questions`
+  2. `npx supabase secrets set --env-file supabase/functions/.env`
+  3. SQL Editor で、呼び出し先と Secret key を Vault に登録する。
+
+     ```sql
+     select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/embed-questions', 'embed_function_url');
+     select vault.create_secret('<Secret key>', 'embed_function_key');
+     ```
+- 匿名サインインには IP アドレスごとの回数制限がある。会場の Wi-Fi から一斉に参加すると同じ IP に見えるので、Rate Limits で上限を上げておく(ローカルでは `supabase/config.jsonc` で1時間1000回にしている)。
+- Realtime の設定で public チャンネルへのアクセスを無効にし、private だけにする。
+- 公開するなら、匿名ユーザーの大量作成を防ぐため CAPTCHA も有効にする。
+
+## 今後の予定
+
+1. ~~ルーム作成、匿名参加、質問、投票~~
+2. ~~参加者数の表示、主催者による管理(回答済み、非表示)~~
+3. ~~似た質問をまとめる(pgvector)~~
+4. ~~終了したルームを自動で締め切る(Cron)~~
+
+## 仕様上の割り切り
+
+- 似た質問の判定は外れることがある。主催者は「まとめから外す」で直せるが、手動でまとめることはできない。
+- 回答済みの質問には、新しい質問をまとめない(埋もれるのを防ぐため)。
+- 自動締め切りは毎分の実行なので、指定した日時から最大1分ほど遅れることがある。
+- 参加者数はブラウザの自己申告(Presence)なので、目安として扱う。
+- 参加者として使っていたブラウザで主催者ログインすると別のユーザーになり、匿名のときの投票は取り消せなくなる。
