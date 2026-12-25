@@ -171,14 +171,7 @@
 
     // Store vector embeddings in S3 for large and durable datasets
     "vector": {
-      "enabled": true,
-      "max_buckets": 10,
-      "max_indexes": 5,
-
-      // Vector Buckets is available to Supabase Pro plan.
-      // "buckets": {
-      //   "documents-openai": {}
-      // },
+      "enabled": false
     }
   },
 
@@ -258,7 +251,8 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": false,
+      // false だと、他人のアドレスとパスワードで登録するだけで主催者になれてしまう
+      "enable_confirmations": true,
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
@@ -282,17 +276,19 @@
       //   "sender_name": "Admin"
       // },
 
+      // メールの文面。ホスト版の無料プランでは、独自の SMTP を設定するまで変更できず、
+      // config push が失敗するので外してある。SMTP を設定したら戻す。
       // 初回ログイン(confirmation)と2回目以降(magic_link)で同じ文面を使う
-      "template": {
-        "confirmation": {
-          "subject": "ライブQ&A のログインリンク",
-          "content_path": "./supabase/templates/login.html"
-        },
-        "magic_link": {
-          "subject": "ライブQ&A のログインリンク",
-          "content_path": "./supabase/templates/login.html"
-        }
-      },
+      // "template": {
+      //   "confirmation": {
+      //     "subject": "ライブQ&A のログインリンク",
+      //     "content_path": "./supabase/templates/login.html"
+      //   },
+      //   "magic_link": {
+      //     "subject": "ライブQ&A のログインリンク",
+      //     "content_path": "./supabase/templates/login.html"
+      //   }
+      // },
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -523,7 +519,12 @@
       "auth": {
         // Site URL と同じホストへのリダイレクトは許可されるので、ほかの URL は足さない
         "site_url": "env(SITE_URL)",
-        "additional_redirect_urls": []
+        "additional_redirect_urls": [],
+        "email": {
+          // ローカルの値はテスト用に緩いので、ホスト版の初期値に合わせる
+          "max_frequency": "1m",
+          "otp_length": 8
+        }
       }
     }
   }
