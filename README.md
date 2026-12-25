@@ -88,11 +88,11 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 
 4. GitHub の Actions →「テストと公開」→ Run workflow で反映する。
 
-認証の設定(匿名サインイン、回数制限、メールの文面)は `supabase/config.jsonc` の内容で上書きされるので、管理画面ではなくこのファイルで変えます。
+認証の設定(匿名サインイン、回数制限など)は `supabase/config.jsonc` の内容で上書きされるので、管理画面ではなくこのファイルで変えます。
 
 ### 広く公開する前に
 
-- **メール送信**: 標準のメール送信は試用向けで、届くのは Supabase の組織のメンバーだけ。ほかの人も主催者にするには、独自の SMTP を設定し、`email_sent`(1時間に送れる数)を上げる。
+- **メール送信**: 標準のメール送信は試用向けで、届くのは Supabase の組織のメンバーだけ。ほかの人も主催者にするには、独自の SMTP を設定し、`email_sent`(1時間に送れる数)を上げる。文面を日本語にするのも SMTP の設定後で、`supabase/config.jsonc` の `template` のコメントを外す。
 - **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため有効にする。画面側の対応も必要。
 - **Realtime**: Settings で public チャンネルへのアクセスを無効にし、private だけにする。
 
