@@ -168,6 +168,7 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
         placeholder="聞いてみたいことを書いてください"
         maxLength={300}
         rows={3}
+        aria-describedby="body-note"
         required
       />
       <div className="row">
@@ -180,6 +181,9 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
         />
         <button disabled={sending || !body.trim()}>{sending ? '送信中…' : '送信'}</button>
       </div>
+      <p id="body-note" className="muted hint">
+        質問は参加者全員に表示され、似た質問をまとめるために外部の AI(OpenAI)へ送られることがあります。個人情報や機密情報は書かないでください。
+      </p>
       {error && <p role="alert" className="error">{error}</p>}
     </form>
   )
