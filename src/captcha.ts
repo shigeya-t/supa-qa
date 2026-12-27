@@ -1,3 +1,5 @@
+import { getTheme } from './theme.ts'
+
 // Cloudflare Turnstile。人が確認に答えるのは、疑わしいと判定されたときだけ
 interface Turnstile {
   render(container: HTMLElement, options: Record<string, unknown>): string
@@ -52,6 +54,7 @@ export async function getCaptchaToken(signal: AbortSignal): Promise<string | und
         sitekey: siteKey,
         appearance: 'interaction-only',
         language: 'ja',
+        theme: getTheme(),
         retry: 'never',
         callback: resolve,
         'error-callback': (code: string) => {
