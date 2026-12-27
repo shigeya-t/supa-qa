@@ -26,6 +26,24 @@ http://127.0.0.1:54324 (Mailpit)に届くので、そこでリンクを開きま
 
 以前の版を動かしていた場合は、`npm run db:stop` と `npm run db:start` で設定を読み直し、`npm run db:migrate` で DB を更新します(データは残ります)。
 
+### 他の PC やスマホから開く
+
+同じネットワークの端末から参加できます。`.env.local` の接続先を、開発 PC の名前か IP アドレスに変えて起動します。
+
+```sh
+# .env.local
+VITE_SUPABASE_URL=http://<PC名>.local:54321
+```
+
+```sh
+npm run dev:lan   # http://<PC名>.local:5173 または http://<IPアドレス>:5173
+```
+
+- 主催者のログインは、開発 PC の http://localhost:5173 で行います。ログインメールのリンクが `127.0.0.1` を指すためです。
+- 参加者には参加コードを伝えます。主催者の画面でコピーした URL は `localhost` になります。
+- つながらないときは、開発 PC のファイアウォールで 5173 と 54321 番を許可します。
+- ローカルの Supabase は、`npm run dev` のときも DB(54322)とメール画面(54324)を LAN に公開し、DB のパスワードは初期値のままです。共用の Wi-Fi では `npm run db:stop` で止めておきます。
+
 ### 似た質問をまとめる(任意)
 
 質問文を OpenAI の `text-embedding-3-large` で埋め込みに変えて比べます。質問文は OpenAI に送られます。
@@ -45,6 +63,7 @@ npm run ai:setup                                             # DB から Edge Fu
 
 | コマンド | 内容 |
 |---|---|
+| `npm run dev:lan` | 他の PC からも開ける状態で起動 |
 | `npm test` | 画面側ロジックの単体テスト |
 | `npm run db:test` | 権限・投票・管理・締め切り・配信の DB テスト(pgTAP) |
 | `npm run db:migrate` | 新しいマイグレーションだけを適用(データは残る) |
