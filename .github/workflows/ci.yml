@@ -22,6 +22,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      # 公開時には型を確かめないので、ここで確かめる
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: deno check index.ts
+        working-directory: supabase/functions/embed-questions
       # DB テストに要らないサービスは起動しない
       - run: npx supabase start -x imgproxy,storage-api,studio,mailpit,edge-runtime,logflare,vector,supavisor,postgres-meta > /dev/null
       - run: npm run db:test

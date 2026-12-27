@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react'
-import { hoursFromNow, toLocalInput } from './time.ts'
+import { deadlineRange, hoursFromNow, parseDeadline, toLocalInput } from './time.ts'
 
 /** 主催者用: 締め切り日時の変更、即時の締め切り、再開 */
 export function DeadlineForm({ closesAt, closed, onChange }: {
@@ -9,16 +9,16 @@ export function DeadlineForm({ closesAt, closed, onChange }: {
 }) {
   const [value, setValue] = useState(() => toLocalInput(closed ? hoursFromNow(1) : new Date(closesAt)))
   const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState(false)
+  const [error, setError] = useState('')
 
   async function change(next: Date | 'now') {
     setBusy(true)
-    setFailed(false)
+    setError('')
     try {
       await onChange(next)
     } catch (e) {
       console.error(e)
-      setFailed(true)
+      setError('反映できませんでした。もう一度お試しください。')
     } finally {
       setBusy(false)
     }
@@ -26,7 +26,9 @@ export function DeadlineForm({ closesAt, closed, onChange }: {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    void change(new Date(value))
+    const next = parseDeadline(value)
+    if (next) void change(next)
+    else setError('今より後の日時を選んでください。')
   }
 
   return (
@@ -37,7 +39,7 @@ export function DeadlineForm({ closesAt, closed, onChange }: {
           id="deadline"
           type="datetime-local"
           value={value}
-          min={toLocalInput(new Date())}
+          {...deadlineRange()}
           onChange={(e) => setValue(e.target.value)}
           required
         />
@@ -48,7 +50,7 @@ export function DeadlineForm({ closesAt, closed, onChange }: {
           </button>
         )}
       </div>
-      {failed && <p role="alert" className="error">反映できませんでした。もう一度お試しください。</p>}
+      {error && <p role="alert" className="error">{error}</p>}
     </form>
   )
 }

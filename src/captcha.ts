@@ -9,6 +9,9 @@ declare global {
   }
 }
 
+/** 人であることを確認できなかった。広告ブロックなどで Turnstile が動かないときもこれになる */
+export class CaptchaError extends Error {}
+
 const siteKey: string | undefined = import.meta.env.VITE_TURNSTILE_SITE_KEY
 
 let loading: Promise<Turnstile> | undefined
@@ -17,10 +20,10 @@ function load(): Promise<Turnstile> {
   loading ??= new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement('script')
     script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
-    script.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new Error('Turnstile がありません')))
+    script.onload = () => (window.turnstile ? resolve(window.turnstile) : reject(new CaptchaError('Turnstile がありません')))
     script.onerror = () => {
       script.remove()
-      reject(new Error('Turnstile を読み込めませんでした'))
+      reject(new CaptchaError('Turnstile を読み込めませんでした'))
     }
     document.head.append(script)
   }).catch((e) => {
@@ -30,16 +33,21 @@ function load(): Promise<Turnstile> {
   return loading
 }
 
-/** ログインに添えるトークン。1回しか使えないので毎回取得する。サイトキーがなければ CAPTCHA は使わない */
-export async function getCaptchaToken(): Promise<string | undefined> {
+/**
+ * ログインに添えるトークン。1回しか使えないので毎回取得する。サイトキーがなければ CAPTCHA は使わない。
+ * 確認の表示は画面を移っても残るので、不要になったら signal で消す
+ */
+export async function getCaptchaToken(signal: AbortSignal): Promise<string | undefined> {
   if (!siteKey) return undefined
   const turnstile = await load()
+  signal.throwIfAborted()
   const container = document.createElement('div')
   container.className = 'captcha'
   document.body.append(container)
   let widgetId: string | undefined
   try {
     return await new Promise<string>((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
       widgetId = turnstile.render(container, {
         sitekey: siteKey,
         appearance: 'interaction-only',
@@ -47,10 +55,10 @@ export async function getCaptchaToken(): Promise<string | undefined> {
         retry: 'never',
         callback: resolve,
         'error-callback': (code: string) => {
-          reject(new Error(`Turnstile: ${code}`))
+          reject(new CaptchaError(`Turnstile: ${code}`))
           return true
         },
-        'unsupported-callback': () => reject(new Error('Turnstile に対応していないブラウザです')),
+        'unsupported-callback': () => reject(new CaptchaError('Turnstile に対応していないブラウザです')),
       })
     })
   } finally {

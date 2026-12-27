@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { CaptchaError } from './captcha.ts'
 import type { Database } from './database.types.ts'
 import {
   applyEvent,
@@ -7,11 +8,12 @@ import {
   type Question,
   type QuestionEvent,
 } from './questions.ts'
+import { fetchAll } from './fetchAll.ts'
 import { ensureSession, supabase, useUser } from './supabase.ts'
 
 type Room = Database['public']['Tables']['rooms']['Row']
 type RoomChange = Pick<Room, 'closes_at' | 'closed_at'>
-type Status = 'loading' | 'ready' | 'not-found' | 'error'
+type Status = 'loading' | 'ready' | 'not-found' | 'error' | 'captcha-error'
 
 const UNIQUE_VIOLATION = '23505'
 
@@ -31,18 +33,22 @@ export function useRoom(code: string) {
   // 1. 未ログインなら匿名ユーザーになる。結果は useUser に届く
   useEffect(() => {
     if (user !== null) return
-    ensureSession().catch((e) => {
+    const controller = new AbortController()
+    ensureSession(controller.signal).catch((e) => {
+      if (controller.signal.aborted) return
       console.error(e)
-      setStatus('error')
+      setStatus(e instanceof CaptchaError ? 'captcha-error' : 'error')
     })
+    return () => controller.abort()
   }, [user])
 
   // 2. ルームに参加する。別タブでのログインなどでユーザーが変わったら参加し直す
   useEffect(() => {
-    if (!userId) return
-    let cancelled = false
+    // ログアウトしたときも、前のユーザーに見えていた内容を残さない
     setStatus('loading')
     setRoom(undefined)
+    if (!userId) return
+    let cancelled = false
     ;(async () => {
       const { data, error } = await supabase.rpc('join_room', { room_code: code }).maybeSingle()
       if (error) throw error
@@ -74,8 +80,18 @@ export function useRoom(code: string) {
       roomChange = {}
       const [roomResult, questionsResult, votesResult] = await Promise.all([
         supabase.from('rooms').select().eq('id', roomId!).single(),
-        supabase.from('questions').select(QUESTION_COLUMNS).eq('room_id', roomId!),
-        supabase.from('votes').select('question_id'),
+        fetchAll(
+          (after, limit) =>
+            supabase.from('questions').select(QUESTION_COLUMNS).eq('room_id', roomId!)
+              .gt('id', after).order('id').limit(limit),
+          (q) => q.id,
+        ),
+        // ルームでは絞らない。質問と結合すると、非表示の質問への票が RLS で落ち、再表示されたときに未投票に見える
+        fetchAll(
+          (after, limit) =>
+            supabase.from('votes').select('question_id').gt('question_id', after).order('question_id').limit(limit),
+          (v) => v.question_id,
+        ),
       ])
       // 再接続でより新しい取得が始まっていたら、古い結果は捨てる
       if (cancelled || buffer !== received) return
