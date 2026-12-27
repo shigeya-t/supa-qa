@@ -15,5 +15,7 @@ createRoot(document.getElementById('root')!).render(
         <Route path="*" element={<HomePage />} />
       </Routes>
     </BrowserRouter>
+    {/* 書きかけの質問が消えないように、別のタブで開く */}
+    <footer><a href="https://github.com/shigeya-t/supa-qa" target="_blank" rel="noreferrer">GitHub</a></footer>
   </StrictMode>,
 )
