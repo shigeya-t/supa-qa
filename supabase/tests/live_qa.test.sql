@@ -316,15 +316,15 @@ select is(pg_temp.parent('B'), null, '回答済みと非表示の質問にはま
 select is((select count(*)::int from net.http_request_queue where id > (select request_id from before_test)), 0, 'Vault が未設定なら Edge Function を呼ばない');
 select vault.create_secret('http://127.0.0.1:9/', 'embed_function_url'), vault.create_secret('k', 'embed_function_key');
 insert into public.questions (room_id, body, author_id)
-  select room_id, 'x', '00000000-0000-0000-0000-00000000000b' from ctx;
+  select room_id, 'x', '00000000-0000-0000-0000-00000000000a' from ctx;
 select is((select count(*)::int from net.http_request_queue where url = 'http://127.0.0.1:9/'), 1, '設定すると投稿時に Edge Function を呼ぶ');
 
--- 連投の制限。ここまでに b は5件投稿している(テスト中は now() が進まない)
+-- 連投の制限。ここまでに b は、ctx のルームに4件、別のルームに1件投稿している(テスト中は now() が進まない)
 set local role authenticated;
 select pg_temp.login('b');
 select throws_ok(
   $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
-  'PT429', null, '同じルームに1分で6件目は投稿できない');
+  'PT429', null, 'ルームを分けても、1分で6件目は投稿できない');
 select pg_temp.login('a');
 select throws_ok(
   $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx, generate_series(1, 6) $$,
