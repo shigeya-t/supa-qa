@@ -1,9 +1,11 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(76);
+select plan(90);
 
 -- 開発用の設定があっても、テスト中は Edge Function を呼ばない
 delete from vault.secrets where name in ('embed_function_url', 'embed_function_key');
+-- 開発中の呼び出しが残っていても数えないように、テスト前の最後の ID を控える
+create temp table before_test as select coalesce(max(id), 0) as request_id from net.http_request_queue;
 
 -- 準備: 主催者 a(ログイン済み) / 参加者 b(匿名) / 部外者 c(匿名)
 insert into auth.users (id, is_anonymous) values
@@ -128,6 +130,24 @@ select results_eq(
      where m.topic = 'room:' || ctx.room_id and m.event = 'question_hidden' $$,
   $$ values ('{}'::jsonb) $$,
   '非表示の配信は ID だけで、本文を含まない');
+
+-- 購読の可否。Realtime は、利用者のロールで realtime.messages を読み書きできるかで判断する
+select set_config('realtime.topic', 'room:' || room_id, true) from ctx;
+set local role authenticated;
+select pg_temp.login('b');
+select isnt_empty($$ select 1 from realtime.messages $$, '参加者は配信を受信できる');
+select throws_ok(
+  $$ insert into realtime.messages (topic, extension) select 'room:' || room_id, 'broadcast' from ctx $$,
+  '42501', null, '参加者でも配信はできない');
+select lives_ok(
+  $$ insert into realtime.messages (topic, extension) select 'room:' || room_id, 'presence' from ctx $$,
+  '参加者は自分の在席を知らせられる');
+select pg_temp.login('c');
+select is_empty($$ select 1 from realtime.messages $$, '部外者は配信を受信できない');
+select throws_ok(
+  $$ insert into realtime.messages (topic, extension) select 'room:' || room_id, 'presence' from ctx $$,
+  '42501', null, '部外者は在席を知らせられない');
+reset role;
 select is(
   (select count(*)::int from realtime.messages m, ctx
    where m.topic = 'room:' || ctx.room_id and m.event = 'question'),
@@ -236,6 +256,23 @@ select throws_ok($$ update public.questions set similar_to = null $$, '42501', n
 
 set local role service_role;
 select is((select count(*)::int from public.get_pending_questions()), 5, '埋め込みのない質問が未処理になる');
+select is((select count(*)::int from public.get_pending_questions()), 0, '処理中の質問は、重ねて渡さない');
+reset role;
+update private.embedding_attempts set retry_at = now();
+set local role service_role;
+select is((select count(*)::int from public.get_pending_questions()), 5, '保存されないまま時間がたつと、もう一度渡す');
+reset role;
+select results_eq(
+  $$ select distinct attempts, retry_at - now() from private.embedding_attempts $$,
+  $$ values (2, interval '2 minutes') $$, '失敗すると、再試行までの間隔を延ばす');
+update private.embedding_attempts set retry_at = now(), attempts = 100;
+set local role service_role;
+select lives_ok($$ select * from public.get_pending_questions() $$, '失敗が続いても再試行できる');
+reset role;
+select results_eq(
+  $$ select distinct retry_at - now() from private.embedding_attempts $$,
+  $$ values (interval '10 minutes') $$, '再試行の間隔は10分より延びない');
+set local role service_role;
 select lives_ok($$ select pg_temp.save('A', 0) $$, 'Edge Function から保存できる');
 
 reset role;
@@ -247,6 +284,7 @@ select pg_temp.save('A3', 80);
 select is(pg_temp.parent('A3'), null, 'A2 に似ていても A に似ていなければ、数珠つなぎにしない');
 select pg_temp.save('B', 180);
 select is(pg_temp.parent('B'), null, '似ていない質問はまとめない');
+update private.embedding_attempts set retry_at = now();
 select is((select count(*)::int from public.get_pending_questions()), 0, '処理済みは未処理に残らない');
 select lives_ok($$ select pg_temp.save('A2', 180) $$, '重複して呼ばれてもエラーにならない');
 select is(pg_temp.parent('A2'), 'A', '重複した呼び出しでは結果が変わらない');
@@ -275,11 +313,33 @@ select pg_temp.save('B', 40);
 select is(pg_temp.parent('B'), null, '回答済みと非表示の質問にはまとめない');
 
 -- 呼び出し
-select is((select count(*)::int from net.http_request_queue), 0, 'Vault が未設定なら Edge Function を呼ばない');
+select is((select count(*)::int from net.http_request_queue where id > (select request_id from before_test)), 0, 'Vault が未設定なら Edge Function を呼ばない');
 select vault.create_secret('http://127.0.0.1:9/', 'embed_function_url'), vault.create_secret('k', 'embed_function_key');
 insert into public.questions (room_id, body, author_id)
   select room_id, 'x', '00000000-0000-0000-0000-00000000000b' from ctx;
 select is((select count(*)::int from net.http_request_queue where url = 'http://127.0.0.1:9/'), 1, '設定すると投稿時に Edge Function を呼ぶ');
+
+-- 連投の制限。ここまでに b は5件投稿している(テスト中は now() が進まない)
+set local role authenticated;
+select pg_temp.login('b');
+select throws_ok(
+  $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
+  'PT429', null, '同じルームに1分で6件目は投稿できない');
+select pg_temp.login('a');
+select throws_ok(
+  $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx, generate_series(1, 6) $$,
+  'PT429', null, 'まとめて送っても制限される');
+select lives_ok(
+  $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
+  'ほかの人の投稿は制限に影響しない');
+reset role;
+update public.questions set created_at = now() - interval '1 minute';
+set local role authenticated;
+select pg_temp.login('b');
+select lives_ok(
+  $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
+  '1分たてばまた投稿できる');
+reset role;
 
 select * from finish();
 rollback;

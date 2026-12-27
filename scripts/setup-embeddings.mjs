@@ -14,8 +14,11 @@ const keys = supabase(
     ? ['projects', 'api-keys', `--remote=${ref}`, '--reveal', '--output-format', 'json']
     : ['status', '--output-format', 'json'],
 )
-const secretKey = keys.match(/sb_secret_[\w-]+/)?.[0]
-if (!secretKey) throw new Error('Secret key(sb_secret_…)を取得できませんでした')
+// Edge Function が受け付けるのは default という名前のキーだけ。ローカルには1つしかない
+const secretKey = ref
+  ? JSON.parse(keys).keys.find((k) => k.type === 'secret' && k.name === 'default')?.api_key
+  : keys.match(/sb_secret_[\w-]+/)?.[0]
+if (!/^sb_secret_[\w-]+$/.test(secretKey)) throw new Error('Secret key(default の sb_secret_…)を取得できませんでした')
 if (process.env.GITHUB_ACTIONS) console.log(`::add-mask::${secretKey}`)
 
 const secrets = {
@@ -25,11 +28,12 @@ const secrets = {
   embed_function_key: secretKey,
 }
 
-// キーがエラー表示に載らないよう、SQL は引数ではなく標準入力で渡す
-const query = (sql) => supabase(['db', 'query', ...(ref ? [`--remote=${ref}`, '--yes'] : [])], sql)
+// キーがエラー表示に載らないよう、SQL は引数ではなく標準入力で渡す。
+// 途中で失敗して設定が消えたままにならないよう、1つの文にまとめる(複数の文は受け付けられない)
 const names = Object.keys(secrets).map((name) => `'${name}'`).join(', ')
-query(`delete from vault.secrets where name in (${names})`)
-for (const [name, value] of Object.entries(secrets)) {
-  query(`select vault.create_secret('${value}', '${name}')`)
-}
+const creates = Object.entries(secrets).map(([name, value]) => `perform vault.create_secret('${value}', '${name}');`)
+supabase(
+  ['db', 'query', ...(ref ? [`--remote=${ref}`, '--yes'] : [])],
+  `do $$ begin delete from vault.secrets where name in (${names}); ${creates.join(' ')} end $$`,
+)
 console.log('似た質問をまとめる機能を有効にしました')

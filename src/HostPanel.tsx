@@ -1,16 +1,20 @@
 import type { User } from '@supabase/supabase-js'
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { getCaptchaToken } from './captcha.ts'
 import type { Database } from './database.types.ts'
-import { formatDateTime, hoursFromNow, toLocalInput } from './time.ts'
-import { loginLinkFailed, supabase, useUser } from './supabase.ts'
+import { deadlineRange, formatDateTime, hoursFromNow, parseDeadline, toLocalInput } from './time.ts'
+import { clearLoginLinkFailed, loginLinkFailed, supabase, useUser } from './supabase.ts'
 
 type Room = Database['public']['Tables']['rooms']['Row']
 
 /** 主催者向け: メールのログインリンクと、ルームの作成・一覧 */
 export function HostPanel() {
   const user = useUser()
+  // ログイン済みなら知らせる必要はなく、未ログインなら下の LoginForm がもう読んでいる
+  useEffect(() => {
+    if (user !== undefined) clearLoginLinkFailed()
+  }, [user])
   if (user === undefined) return null
   // 参加者として使った匿名ユーザーは、主催者としては未ログイン扱い
   return user && !user.is_anonymous ? <HostRooms user={user} /> : <LoginForm />
@@ -23,15 +27,19 @@ function LoginForm() {
   const [error, setError] = useState(
     loginLinkFailed ? 'ログインリンクの期限が切れているか、すでに使われています。もう一度送信してください。' : '',
   )
+  const captcha = useRef<AbortController>(undefined)
+  useEffect(() => () => captcha.current?.abort(), [])
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     setSending(true)
     setError('')
+    const { signal } = (captcha.current = new AbortController())
     let captchaToken: string | undefined
     try {
-      captchaToken = await getCaptchaToken()
+      captchaToken = await getCaptchaToken(signal)
     } catch (e) {
+      if (signal.aborted) return
       console.error(e)
       setSending(false)
       setError('ロボットではないことを確認できませんでした。広告ブロックなどを無効にして、もう一度お試しください。')
@@ -117,11 +125,16 @@ function HostRooms({ user }: { user: User }) {
 
   async function create(event: FormEvent) {
     event.preventDefault()
+    const deadline = parseDeadline(closesAt)
+    if (!deadline) {
+      setError('締め切りには、今より後の日時を選んでください。')
+      return
+    }
     setCreating(true)
     setError('')
     const { data, error } = await supabase.rpc('create_room', {
       title,
-      closes_at: new Date(closesAt).toISOString(),
+      closes_at: deadline.toISOString(),
     })
     if (error) {
       console.error(error)
@@ -150,7 +163,7 @@ function HostRooms({ user }: { user: User }) {
             id="closes-at"
             type="datetime-local"
             value={closesAt}
-            min={toLocalInput(new Date())}
+            {...deadlineRange()}
             onChange={(e) => setClosesAt(e.target.value)}
             required
           />

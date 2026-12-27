@@ -4,8 +4,11 @@ import {
   groupQuestions, type Moderation, type Question, type QuestionGroup, type SortKey, sortGroups, totalVotes,
 } from './questions.ts'
 import { DeadlineForm } from './DeadlineForm.tsx'
-import { formatDateTime } from './time.ts'
+import { formatDateTime, formatTime } from './time.ts'
 import { useRoom } from './useRoom.ts'
+
+/** DB の private.limit_questions() が返すエラーコード */
+const TOO_MANY_QUESTIONS = 'PT429'
 
 export function RoomPage() {
   const { code = '' } = useParams()
@@ -19,6 +22,13 @@ export function RoomPage() {
     return (
       <Message title="ルームが見つかりません">
         参加コード「{code}」を確認して、<Link to="/">もう一度入力してください</Link>。
+      </Message>
+    )
+  }
+  if (status === 'captcha-error') {
+    return (
+      <Message title="ロボットではないことを確認できませんでした">
+        広告ブロックなどを無効にして、<button className="link" onClick={() => location.reload()}>再読み込みしてください</button>。
       </Message>
     )
   }
@@ -138,7 +148,11 @@ function AskForm({ onAsk }: { onAsk: (body: string, authorName: string) => Promi
       setBody('')
     } catch (e) {
       console.error(e)
-      setError('送信できませんでした。もう一度お試しください。')
+      setError(
+        (e as { code?: string }).code === TOO_MANY_QUESTIONS
+          ? '続けて送れる質問は1分に5件までです。少し待ってから、もう一度お試しください。'
+          : '送信できませんでした。もう一度お試しください。',
+      )
     } finally {
       setSending(false)
     }
@@ -249,7 +263,6 @@ function QuestionItem({ question, voted, closed, onVote, actions }: {
     }
   }
 
-  const time = new Date(question.created_at).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' })
   return (
     <div className="question">
       <button
@@ -265,7 +278,7 @@ function QuestionItem({ question, voted, closed, onVote, actions }: {
       <div className="content">
         <p className="body">{question.body}</p>
         <p className="muted">
-          {question.author_name ?? '匿名'}・{time}
+          {question.author_name ?? '匿名'}・{formatTime(question.created_at)}
           {is_answered && <span className="tag">回答済み</span>}
           {is_hidden && <span className="tag">非表示中(主催者だけに見えています)</span>}
         </p>
