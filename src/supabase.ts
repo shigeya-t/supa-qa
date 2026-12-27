@@ -1,5 +1,6 @@
 import { createClient, type User } from '@supabase/supabase-js'
 import { useEffect, useState } from 'react'
+import { getCaptchaToken } from './captcha.ts'
 import type { Database } from './database.types.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -25,15 +26,22 @@ export function useUser(): User | null | undefined {
   return user
 }
 
+async function hasSession(): Promise<boolean> {
+  const { data, error } = await supabase.auth.getSession()
+  if (error) throw error
+  return data.session !== null
+}
+
 let pending: Promise<void> | undefined
 
 /** 既存のセッションを使い、なければ匿名ユーザーを作る。同時に呼ばれても作るのは1人だけ */
 export function ensureSession(): Promise<void> {
   pending ??= (async () => {
-    const { data, error } = await supabase.auth.getSession()
-    if (error) throw error
-    if (data.session) return
-    const { error: signInError } = await supabase.auth.signInAnonymously()
+    if (await hasSession()) return
+    const captchaToken = await getCaptchaToken()
+    // 確認に答えている間に、別タブでログインしていることがある
+    if (await hasSession()) return
+    const { error: signInError } = await supabase.auth.signInAnonymously({ options: { captchaToken } })
     if (signInError) throw signInError
   })().finally(() => {
     pending = undefined

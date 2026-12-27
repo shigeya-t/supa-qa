@@ -44,6 +44,7 @@ jobs:
       SMTP_PASS: ${{ secrets.SMTP_PASS }}
       # ログに出ないよう、差出人のアドレスも Secrets に置く
       SMTP_FROM: ${{ secrets.SMTP_FROM }}
+      TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
     steps:
       - name: 設定を確かめる
         run: |
@@ -70,6 +71,16 @@ jobs:
           sed -i '/^ *\/\/ \[smtp-only\]$/,/^ *\/\/ \[\/smtp-only\]$/d' supabase/config.jsonc
           npx supabase config validate
           echo "::notice::SMTP_PASS がないので、Supabase 標準のメール送信を使います(届くのは組織のメンバーだけ)"
+      - name: CAPTCHA のキーがないときは使わない
+        if: env.TURNSTILE_SECRET_KEY == ''
+        run: |
+          sed -i '/^ *\/\/ \[captcha-only\]$/,/^ *\/\/ \[\/captcha-only\]$/d' supabase/config.jsonc
+          npx supabase config validate
+          echo "::notice::TURNSTILE_SECRET_KEY がないので、CAPTCHA は使いません"
+      # 画面が未対応のまま有効にすると、誰も参加もログインもできなくなる
+      - name: 公開中の画面が CAPTCHA に対応しているか確かめる
+        if: env.TURNSTILE_SECRET_KEY != ''
+        run: node scripts/check-captcha.mjs "$SITE_URL"
       - name: DB のマイグレーション
         run: npx supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
       - name: 認証などの設定
