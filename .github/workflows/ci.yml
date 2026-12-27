@@ -49,7 +49,9 @@ jobs:
         run: |
           [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::Secrets に SUPABASE_ACCESS_TOKEN がありません"; exit 1; }
           [[ "$SITE_URL" =~ ^https://[^/]+$ ]] || { echo "::error::Variables の SITE_URL は https://example.vercel.app の形(末尾の / なし)にしてください"; exit 1; }
-          [ -n "$SMTP_PASS" ] || { echo "::error::Secrets に SMTP_PASS がありません"; exit 1; }
+          # SMTP は任意。使うなら2つとも必要
+          [ -n "$SMTP_PASS$SMTP_FROM" ] || exit 0
+          [ -n "$SMTP_PASS" ] || { echo "::error::Secrets に SMTP_FROM だけがあり、SMTP_PASS がありません"; exit 1; }
           [[ "$SMTP_FROM" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || { echo "::error::Secrets の SMTP_FROM は noreply@mail.example.com の形にしてください"; exit 1; }
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -62,6 +64,12 @@ jobs:
           [[ "$SUPABASE_PROJECT_REF" =~ ^[a-z]{20}$ ]] || { echo "::error::Variables の SUPABASE_PROJECT_REF は英小文字20文字にしてください"; exit 1; }
           sed -i "s/productionprojectref/$SUPABASE_PROJECT_REF/" supabase/config.jsonc
           npx supabase config validate
+      - name: SMTP がないときは標準のメール送信を使う
+        if: env.SMTP_PASS == ''
+        run: |
+          sed -i '/^ *\/\/ \[smtp-only\]$/,/^ *\/\/ \[\/smtp-only\]$/d' supabase/config.jsonc
+          npx supabase config validate
+          echo "::notice::SMTP_PASS がないので、Supabase 標準のメール送信を使います(届くのは組織のメンバーだけ)"
       - name: DB のマイグレーション
         run: npx supabase db push --remote="$SUPABASE_PROJECT_REF" --yes
       - name: 認証などの設定

@@ -281,8 +281,9 @@
       //   "sender_name": "Admin"
       // },
 
+      // [smtp-only]
       // メールの文面。初回ログイン(confirmation)と2回目以降(magic_link)で同じものを使う。
-      // ホスト版の無料プランでは、独自の SMTP(下の remotes)がないと変更できず config push が失敗する
+      // ホスト版の無料プランでは独自の SMTP がないと変更できないので、SMTP_PASS がなければ公開時に取り除く
       "template": {
         "confirmation": {
           "subject": "ライブQ&A のログインリンク",
@@ -293,6 +294,7 @@
           "content_path": "./supabase/templates/login.html"
         }
       },
+      // [/smtp-only]
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -515,6 +517,8 @@
     }
   },
   // ホスト版だけの上書き。GitHub Actions の config push で使う(.github/workflows/ci.yml)
+  // [smtp-only] から [/smtp-only] までは、Secrets に SMTP_PASS がなければ公開時に取り除かれる。
+  // その場合は Supabase 標準のメール送信を使う(届くのは組織のメンバーだけ)
   "remotes": {
     "production": {
       // 仮の値。公開時にワークフローが実際の Project ID に差し替える
@@ -524,14 +528,17 @@
         // Site URL と同じホストへのリダイレクトは許可されるので、ほかの URL は足さない
         "site_url": "env(SITE_URL)",
         "additional_redirect_urls": [],
+        // [smtp-only]
         "rate_limit": {
           // 1時間に送れるメールの数(全員の合計)。送信サービスの上限に合わせて変える
           "email_sent": 30
         },
+        // [/smtp-only]
         "email": {
           // ローカルの値はテスト用に緩いので、ホスト版の初期値に合わせる
           "max_frequency": "1m",
           "otp_length": 8,
+          // [smtp-only]
           // Resend から送る。ほかのサービスに変えるときは host / port / user を書き換える
           "smtp": {
             "enabled": true,
@@ -542,6 +549,7 @@
             "admin_email": "env(SMTP_FROM)",
             "sender_name": "ライブQ&A"
           }
+          // [/smtp-only]
         }
       }
     }

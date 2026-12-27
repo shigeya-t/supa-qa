@@ -94,11 +94,13 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 
 画面は Vercel、DB と Edge Function は GitHub Actions(`.github/workflows/ci.yml`)が、`main` への取り込みごとに反映します。最初に一度だけ、次の設定をします。
 
+自分用に公開したい人は、先にこのリポジトリをフォークし、フォークの Actions タブで実行を有効にしてください。Secrets と Variables はフォークに引き継がれないので、すべて自分のものを登録します。何も登録しなければ、テストだけが動きます。手元で動かすだけなら、フォークもこの設定も要りません。
+
 1. **Supabase**: [新しいプロジェクト](https://supabase.com/dashboard/new)を作る。リージョンは Northeast Asia (Tokyo)。
 2. **Vercel**: [このリポジトリを取り込み](https://vercel.com/new)、Environment Variables に次の2つを入れて公開する。
    - `VITE_SUPABASE_URL`: `https://<Project ID>.supabase.co`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase の Settings → API Keys にある Publishable key(`sb_publishable_` で始まるほう)
-3. **Resend**(ログインメールの送信): [ドメインを追加](https://resend.com/domains)し、表示された DNS レコードを登録して確認を済ませる。`mail.example.com` のようなサブドメインがおすすめ。リンクが書き換わるのを防ぐため、クリックの計測(Click Tracking)は無効のままにする。続けて API キーを作る。
+3. **Resend**(任意。自分以外も主催者にするとき): [ドメインを追加](https://resend.com/domains)し、表示された DNS レコードを登録して確認を済ませる。`mail.example.com` のようなサブドメインがおすすめ。リンクが書き換わるのを防ぐため、クリックの計測(Click Tracking)は無効のままにする。続けて API キーを作る。
 4. **GitHub**: リポジトリの Settings → Secrets and variables → Actions に登録する。
 
    | 種類 | 名前 | 値 |
@@ -106,17 +108,19 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
    | Variables | `SUPABASE_PROJECT_REF` | Supabase の Project ID(英小文字20文字) |
    | Variables | `SITE_URL` | Vercel の公開 URL。`https://example.vercel.app` の形で、末尾の `/` は付けない |
    | Secrets | `SUPABASE_ACCESS_TOKEN` | [Supabase のアクセストークン](https://supabase.com/dashboard/account/tokens) |
-   | Secrets | `SMTP_PASS` | [Resend の API キー](https://resend.com/api-keys) |
-   | Secrets | `SMTP_FROM` | 差出人のアドレス。`noreply@mail.example.com` のように、Resend で確認したドメインのもの |
+   | Secrets | `SMTP_PASS` | 任意。[Resend の API キー](https://resend.com/api-keys) |
+   | Secrets | `SMTP_FROM` | `SMTP_PASS` を入れるなら必要。差出人のアドレス。`noreply@mail.example.com` のように、Resend で確認したドメインのもの |
    | Secrets | `OPENAI_API_KEY` | 任意。似た質問をまとめるときだけ |
 
 5. GitHub の Actions →「テストと公開」→ Run workflow で反映する。
+
+`SMTP_PASS` がなければ、Supabase 標準のメール送信を使います。ログインメールが届くのは Supabase の組織のメンバーだけで、1時間に2通まで、文面は英語です。いったん SMTP で反映したあとに `SMTP_PASS` を消しても、標準には戻りません。戻すには、Supabase の管理画面で SMTP を無効にします。
 
 認証の設定(匿名サインイン、回数制限など)は `supabase/config.jsonc` の内容で上書きされるので、管理画面ではなくこのファイルで変えます。
 
 ### 広く公開する前に
 
-- **メール送信**: 送れるのは全体で1時間に30通まで。増やすには `supabase/config.jsonc` の `remotes` にある `email_sent` を変える。Resend 側の上限(無料プランは1日100通)にも注意する。
+- **メール送信**: Resend を設定する。送れるのは全体で1時間に30通まで。増やすには `supabase/config.jsonc` の `remotes` にある `email_sent` を変える。Resend 側の上限(無料プランは1日100通)にも注意する。
 - **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため有効にする。画面側の対応も必要。
 - **Realtime**: Settings で public チャンネルへのアクセスを無効にし、private だけにする。
 
@@ -134,3 +138,7 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 - 自動締め切りは毎分の実行なので、指定した日時から最大1分ほど遅れることがある。
 - 参加者数はブラウザの自己申告(Presence)なので、目安として扱う。
 - 参加者として使っていたブラウザで主催者ログインすると別のユーザーになり、匿名のときの投票は取り消せなくなる。
+
+## ライセンス
+
+[MIT License](LICENSE)
