@@ -44,6 +44,8 @@ async function signIn(signal: AbortSignal): Promise<void> {
   const captchaToken = await getCaptchaToken(signal)
   // 確認に答えている間に、別タブでログインしていることがある
   if (await hasSession()) return
+  // 画面を離れたあとに、使われない匿名ユーザーを作らない
+  signal.throwIfAborted()
   const { error } = await supabase.auth.signInAnonymously({ options: { captchaToken } })
   if (error) throw error
 }
