@@ -4,6 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ライブQ&A</title>
+    <script>
+      // 保存した配色を描画前に反映し、読み込み時のちらつきを防ぐ(切り替えは src/theme.ts)
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('supa-qa-theme') ?? ''
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
