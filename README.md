@@ -121,8 +121,20 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 ### 広く公開する前に
 
 - **メール送信**: Resend を設定する。送れるのは全体で1時間に30通まで。増やすには `supabase/config.jsonc` の `remotes` にある `email_sent` を変える。Resend 側の上限(無料プランは1日100通)にも注意する。
-- **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため有効にする。画面側の対応も必要。
+- **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため、下の手順で有効にする。
 - **Realtime**: Settings で public チャンネルへのアクセスを無効にし、private だけにする。
+
+### CAPTCHA を有効にする
+
+Cloudflare Turnstile(無料)を使います。参加とログインのときに自動で確認し、疑わしいときだけ画面の中央に確認が表示されます。手元では使いません。
+
+1. [Cloudflare の Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) でウィジェットを作る。Hostname は公開 URL のホスト名(`example.vercel.app`)、Mode は Managed にする。
+2. Vercel の Environment Variables に、Site Key を `VITE_TURNSTILE_SITE_KEY` として登録し、公開し直す。
+3. GitHub の Secrets に、Secret Key を `TURNSTILE_SECRET_KEY` として登録し、Actions の「テストと公開」を実行する。
+
+必ずこの順番で行います。画面が未対応のまま Supabase 側を有効にすると誰も参加できなくなるので、公開中の画面にサイトキーがなければ反映の前に止まります。
+
+やめるときは、先に Supabase の管理画面の Authentication で CAPTCHA を無効にし、それから2つのキーを消します。`TURNSTILE_SECRET_KEY` を消すだけでは無効になりません。
 
 ## 今後の予定
 

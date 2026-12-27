@@ -519,6 +519,7 @@
   // ホスト版だけの上書き。GitHub Actions の config push で使う(.github/workflows/ci.yml)
   // [smtp-only] から [/smtp-only] までは、Secrets に SMTP_PASS がなければ公開時に取り除かれる。
   // その場合は Supabase 標準のメール送信を使う(届くのは組織のメンバーだけ)
+  // [captcha-only] も同じで、Secrets に TURNSTILE_SECRET_KEY がなければ取り除かれる
   "remotes": {
     "production": {
       // 仮の値。公開時にワークフローが実際の Project ID に差し替える
@@ -528,6 +529,13 @@
         // Site URL と同じホストへのリダイレクトは許可されるので、ほかの URL は足さない
         "site_url": "env(SITE_URL)",
         "additional_redirect_urls": [],
+        // [captcha-only]
+        "captcha": {
+          "enabled": true,
+          "provider": "turnstile",
+          "secret": "env(TURNSTILE_SECRET_KEY)"
+        },
+        // [/captcha-only]
         // [smtp-only]
         "rate_limit": {
           // 1時間に送れるメールの数(全員の合計)。送信サービスの上限に合わせて変える

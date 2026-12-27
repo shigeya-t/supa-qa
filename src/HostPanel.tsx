@@ -1,6 +1,7 @@
 import type { User } from '@supabase/supabase-js'
 import { type FormEvent, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
+import { getCaptchaToken } from './captcha.ts'
 import type { Database } from './database.types.ts'
 import { formatDateTime, hoursFromNow, toLocalInput } from './time.ts'
 import { loginLinkFailed, supabase, useUser } from './supabase.ts'
@@ -27,9 +28,18 @@ function LoginForm() {
     event.preventDefault()
     setSending(true)
     setError('')
+    let captchaToken: string | undefined
+    try {
+      captchaToken = await getCaptchaToken()
+    } catch (e) {
+      console.error(e)
+      setSending(false)
+      setError('ロボットではないことを確認できませんでした。広告ブロックなどを無効にして、もう一度お試しください。')
+      return
+    }
     const { error } = await supabase.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: `${location.origin}/` },
+      options: { emailRedirectTo: `${location.origin}/`, captchaToken },
     })
     setSending(false)
     if (!error) {
