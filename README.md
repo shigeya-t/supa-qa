@@ -98,22 +98,25 @@ DB 側の定義は `supabase/migrations/`、購読の処理は `src/useRoom.ts` 
 2. **Vercel**: [このリポジトリを取り込み](https://vercel.com/new)、Environment Variables に次の2つを入れて公開する。
    - `VITE_SUPABASE_URL`: `https://<Project ID>.supabase.co`
    - `VITE_SUPABASE_PUBLISHABLE_KEY`: Supabase の Settings → API Keys にある Publishable key(`sb_publishable_` で始まるほう)
-3. **GitHub**: リポジトリの Settings → Secrets and variables → Actions に登録する。
+3. **Resend**(ログインメールの送信): [ドメインを追加](https://resend.com/domains)し、表示された DNS レコードを登録して確認を済ませる。`mail.example.com` のようなサブドメインがおすすめ。リンクが書き換わるのを防ぐため、クリックの計測(Click Tracking)は無効のままにする。続けて API キーを作る。
+4. **GitHub**: リポジトリの Settings → Secrets and variables → Actions に登録する。
 
    | 種類 | 名前 | 値 |
    |---|---|---|
    | Variables | `SUPABASE_PROJECT_REF` | Supabase の Project ID(英小文字20文字) |
    | Variables | `SITE_URL` | Vercel の公開 URL。`https://example.vercel.app` の形で、末尾の `/` は付けない |
    | Secrets | `SUPABASE_ACCESS_TOKEN` | [Supabase のアクセストークン](https://supabase.com/dashboard/account/tokens) |
+   | Secrets | `SMTP_PASS` | [Resend の API キー](https://resend.com/api-keys) |
+   | Secrets | `SMTP_FROM` | 差出人のアドレス。`noreply@mail.example.com` のように、Resend で確認したドメインのもの |
    | Secrets | `OPENAI_API_KEY` | 任意。似た質問をまとめるときだけ |
 
-4. GitHub の Actions →「テストと公開」→ Run workflow で反映する。
+5. GitHub の Actions →「テストと公開」→ Run workflow で反映する。
 
 認証の設定(匿名サインイン、回数制限など)は `supabase/config.jsonc` の内容で上書きされるので、管理画面ではなくこのファイルで変えます。
 
 ### 広く公開する前に
 
-- **メール送信**: 標準のメール送信は試用向けで、届くのは Supabase の組織のメンバーだけ。ほかの人も主催者にするには、独自の SMTP を設定し、`email_sent`(1時間に送れる数)を上げる。文面を日本語にするのも SMTP の設定後で、`supabase/config.jsonc` の `template` のコメントを外す。
+- **メール送信**: 送れるのは全体で1時間に30通まで。増やすには `supabase/config.jsonc` の `remotes` にある `email_sent` を変える。Resend 側の上限(無料プランは1日100通)にも注意する。
 - **CAPTCHA**: 匿名ユーザーの大量作成を防ぐため有効にする。画面側の対応も必要。
 - **Realtime**: Settings で public チャンネルへのアクセスを無効にし、private だけにする。
 

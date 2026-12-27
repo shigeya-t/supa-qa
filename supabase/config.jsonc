@@ -281,19 +281,18 @@
       //   "sender_name": "Admin"
       // },
 
-      // メールの文面。ホスト版の無料プランでは、独自の SMTP を設定するまで変更できず、
-      // config push が失敗するので外してある。SMTP を設定したら戻す。
-      // 初回ログイン(confirmation)と2回目以降(magic_link)で同じ文面を使う
-      // "template": {
-      //   "confirmation": {
-      //     "subject": "ライブQ&A のログインリンク",
-      //     "content_path": "./supabase/templates/login.html"
-      //   },
-      //   "magic_link": {
-      //     "subject": "ライブQ&A のログインリンク",
-      //     "content_path": "./supabase/templates/login.html"
-      //   }
-      // },
+      // メールの文面。初回ログイン(confirmation)と2回目以降(magic_link)で同じものを使う。
+      // ホスト版の無料プランでは、独自の SMTP(下の remotes)がないと変更できず config push が失敗する
+      "template": {
+        "confirmation": {
+          "subject": "ライブQ&A のログインリンク",
+          "content_path": "./supabase/templates/login.html"
+        },
+        "magic_link": {
+          "subject": "ライブQ&A のログインリンク",
+          "content_path": "./supabase/templates/login.html"
+        }
+      },
 
       // Uncomment to customize notification email template
       // "notification": {
@@ -525,10 +524,24 @@
         // Site URL と同じホストへのリダイレクトは許可されるので、ほかの URL は足さない
         "site_url": "env(SITE_URL)",
         "additional_redirect_urls": [],
+        "rate_limit": {
+          // 1時間に送れるメールの数(全員の合計)。送信サービスの上限に合わせて変える
+          "email_sent": 30
+        },
         "email": {
           // ローカルの値はテスト用に緩いので、ホスト版の初期値に合わせる
           "max_frequency": "1m",
-          "otp_length": 8
+          "otp_length": 8,
+          // Resend から送る。ほかのサービスに変えるときは host / port / user を書き換える
+          "smtp": {
+            "enabled": true,
+            "host": "smtp.resend.com",
+            "port": 465,
+            "user": "resend",
+            "pass": "env(SMTP_PASS)",
+            "admin_email": "env(SMTP_FROM)",
+            "sender_name": "ライブQ&A"
+          }
         }
       }
     }
