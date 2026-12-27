@@ -165,7 +165,7 @@ update public.rooms set closes_at = now() - interval '1 minute' where id = (sele
 alter table public.rooms enable trigger apply_deadline;
 select lives_ok($$ select private.close_expired_rooms() $$, '自動締め切りを実行できる');
 select results_eq(
-  $$ select title, closed_at is not null from public.rooms where host_id::text like '%a' order by title $$,
+  $$ select title, closed_at is not null from public.rooms where host_id = '00000000-0000-0000-0000-00000000000a' order by title $$,
   $$ values ('別のルーム', false), ('勉強会', true) $$,
   '期限を過ぎたルームだけが締め切られる');
 select is(
