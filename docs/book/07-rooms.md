@@ -19,13 +19,13 @@
 
 ## コードの作り方
 
-<!-- 引用: supabase/migrations/20261224072628_close_rooms.sql -->
+<!-- 引用: supabase/migrations/20261228193000_longer_room_codes.sql -->
 ```sql
   loop
-    bytes := extensions.gen_random_bytes(6);
+    bytes := extensions.gen_random_bytes(8);
     select string_agg(substr(alphabet, get_byte(bytes, i) % 32 + 1, 1), '')
       into new_code
-      from generate_series(0, 5) as i;
+      from generate_series(0, 7) as i;
 
     insert into public.rooms (code, title, host_id, closes_at)
       values (
@@ -40,7 +40,7 @@
   end loop;
 ```
 
-ランダムな6バイトを取り、1バイトごとに文字を1つ選びます。文字は `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` の32種類です。
+ランダムな8バイトを取り、1バイトごとに文字を1つ選びます。文字は `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` の32種類です。
 
 **32という数がきれいに効いています。** 1バイトは0〜255の256通りで、256は32で割り切れます。だから `% 32` で余りを取っても、どの文字も同じ確率で出ます。もし文字が33種類なら、一部の文字が少しだけ出やすくなり、コードが予想しやすくなります。
 
@@ -55,7 +55,7 @@
 
 関数の最初に、確認があります。
 
-<!-- 引用: supabase/migrations/20261224072628_close_rooms.sql -->
+<!-- 引用: supabase/migrations/20261228193000_longer_room_codes.sql -->
 ```sql
   -- 匿名ユーザーのロールも authenticated なので、JWT の is_anonymous で見分ける
   if (select auth.uid()) is null
@@ -102,7 +102,7 @@
 
 ## 練習問題
 
-**7.1** 32種類・6文字のコードで、ルームが1万個あるとき、新しく作ったコードがたまたま既存のものと重なる確率はどのくらいですか。
+**7.1** 32種類・8文字のコードで、ルームが1万個あるとき、新しく作ったコードがたまたま既存のものと重なる確率はどのくらいですか。
 
 **7.2** `create_room` に、過去の日時を `closes_at` として渡すとどうなりますか。画面では選べませんが、API からは渡せます。
 

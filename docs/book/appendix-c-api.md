@@ -28,7 +28,7 @@ supabase.rpc('create_room', { title: '12月の勉強会', closes_at: '2026-12-30
 ### `join_room`
 
 ```ts
-supabase.rpc('join_room', { room_code: 'p3lvba' }).maybeSingle()
+supabase.rpc('join_room', { room_code: 'zrp6h29n' }).maybeSingle()
 ```
 
 | 場合 | HTTP | 結果 |
