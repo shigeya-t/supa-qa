@@ -73,6 +73,7 @@ npm run ai:setup                                             # DB から Edge Fu
 | `npm run db:reset` | ローカル DB を作り直す(データは消える) |
 | `npm run db:types` | スキーマ変更後に `src/database.types.ts` を再生成 |
 | `npm run build` | 型チェックと本番ビルド |
+| `npm run book:pdf` | [くわしい説明書](docs/book/README.md)を1つの PDF(`supa-qa-book.pdf`)にまとめる。Chrome が必要 |
 
 ## 使っている Supabase の機能
 

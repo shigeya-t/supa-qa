@@ -81,6 +81,16 @@ React と SQL の基本(コンポーネント、`select` と `insert`)は知っ�
 - [E. 改造のレシピ](appendix-e-recipes.md)
 - [F. 索引](appendix-f-index.md)
 
+## PDF で読む
+
+全体を、目次とページ番号の付いた1つの PDF にまとめられます。Chrome(131以降)が必要です。
+
+```bash
+npm run book:pdf
+```
+
+`supa-qa-book.pdf` ができます。Chrome が標準の場所にないときは、環境変数 `CHROME_PATH` で実行ファイルを指定してください。
+
 ## この本の確かめ方
 
 2026年12月28日時点の `main`(`7fbc8d3`)をもとに書きました。
