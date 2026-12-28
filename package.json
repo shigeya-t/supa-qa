@@ -33,6 +33,7 @@
     "db:test": "supabase test db",
     "db:types": "supabase gen types --lang typescript --schema public > src/database.types.ts",
     "db:migrate": "supabase migration up",
-    "ai:setup": "node scripts/setup-embeddings.mjs"
+    "ai:setup": "node scripts/setup-embeddings.mjs",
+    "book:pdf": "npm ci --prefix scripts/book-pdf --ignore-scripts --no-audit --no-fund && node scripts/book-pdf/build.mjs"
   }
 }
