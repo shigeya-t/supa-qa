@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(90);
+select plan(92);
 
 -- 開発用の設定があっても、テスト中は Edge Function を呼ばない
 delete from vault.secrets where name in ('embed_function_url', 'embed_function_key');
@@ -30,7 +30,7 @@ select throws_ok($$ select * from public.rooms $$, '42501', null, 'anon はル�
 set local role authenticated;
 select pg_temp.login('a');
 insert into ctx (room_id, code) select id, code from public.create_room('  勉強会  ');
-select matches((select code from ctx), '^[A-HJ-NP-Z2-9]{6}$', '参加コードは6文字');
+select matches((select code from ctx), '^[A-HJ-NP-Z2-9]{8}$', '参加コードは8文字');
 select is((select title from public.rooms), '勉強会', '作成者は自分のルームを読める');
 select throws_ok($$ select public.create_room('   ') $$, '23514', null, '空のタイトルは不可');
 with q as (
@@ -339,6 +339,16 @@ select pg_temp.login('b');
 select lives_ok(
   $$ insert into public.questions (room_id, body) select room_id, 'x' from ctx $$,
   '1分たてばまた投稿できる');
+reset role;
+
+-- 以前の6文字のコード
+insert into public.rooms (code, title, host_id) values ('ABC234', '以前のルーム', '00000000-0000-0000-0000-00000000000a');
+select throws_ok(
+  $$ insert into public.rooms (code, title, host_id) values ('ABC2345', 'x', '00000000-0000-0000-0000-00000000000a') $$,
+  '23514', null, '6文字と8文字以外のコードは作れない');
+set local role authenticated;
+select pg_temp.login('c');
+select is((select title from public.join_room('abc234')), '以前のルーム', '以前の6文字のコードでも参加できる');
 reset role;
 
 select * from finish();

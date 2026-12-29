@@ -24,7 +24,7 @@ export function HomePage() {
             className="code-input"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="ABC234"
+            placeholder="ABCD2345"
             autoComplete="off"
             autoCapitalize="characters"
             required

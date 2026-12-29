@@ -23,7 +23,7 @@
    ```
 
 4. 画面を直す。
-5. `supabase/tests/live_qa.test.sql` に、「できること」と「**できないこと**」の確認を足す。`plan(90)` の数も直す。
+5. `supabase/tests/live_qa.test.sql` に、「できること」と「**できないこと**」の確認を足す。`plan(92)` の数も直す。
 6. すべてのテストを通す。
 
    ```bash
@@ -156,16 +156,6 @@ create trigger broadcast_question_deleted
 - **画面には、どれが自分の質問かわかりません。** `author_id` を隠しているからです。投稿の返事で受け取った `id` をブラウザに覚えておくか、「自分の質問か」を返す関数を作ります。
 - **入っていた票も消えます。** まとめ先の質問なら、まとまりは解けます。
 
-## 参加コードを8文字にする
-
-```sql
-alter table public.rooms drop constraint rooms_code_check;
-alter table public.rooms add constraint rooms_code_check
-  check (code ~ '^[A-HJ-NP-Z2-9]{6}([A-HJ-NP-Z2-9]{2})?$');
-```
-
-`create_room` を定義し直し、`gen_random_bytes(6)` を8に、`generate_series(0, 5)` を `(0, 7)` に変えます。すでにある6文字のコードも使えるように、`check` は両方を許しています。画面の入力欄には文字数の制限がないので、そのままで動きます。DB テストの「参加コードは6文字」は直してください。
-
 ## 管理者として片付ける
 
 画面にない操作です。**元に戻せません。** 必ず `begin;` で始め、消える件数を見てから `commit;` か `rollback;` を選んでください。
@@ -174,8 +164,19 @@ alter table public.rooms add constraint rooms_code_check
 
 ```sql
 begin;
-delete from public.rooms where code = 'P3LVBA';
+delete from public.rooms where code = 'ZRP6H29N';
 -- DELETE 1 と出たことを確かめてから
+commit;
+```
+
+以前の6文字のコードで作られ、締め切りから30日たったルームを消します。
+
+```sql
+begin;
+delete from public.rooms
+where char_length(code) = 6
+  and closed_at < now() - interval '30 days';
+-- 件数を確かめてから
 commit;
 ```
 

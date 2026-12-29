@@ -9,7 +9,7 @@
 | 列 | 型 | 初期値 | 約束 |
 |---|---|---|---|
 | `id` | `uuid` | ランダム | 主キー |
-| `code` | `text` | – | 重複不可。`^[A-HJ-NP-Z2-9]{6}$` |
+| `code` | `text` | – | 重複不可。`I`、`O`、`0`、`1` を除く英大文字と数字で、8文字(以前のものは6文字) |
 | `title` | `text` | – | 空白だけは不可。80文字まで |
 | `host_id` | `uuid` | – | `auth.users` を指す。利用者が消えると一緒に消える |
 | `created_at` | `timestamptz` | `now()` | – |
@@ -180,6 +180,7 @@ HTTP からは見えません。
 | `embedding_3_large` | モデルを変え、しきい値を 0.72 に |
 | `limit_requests` | 連投の制限(ルームごと)と、再試行の間隔 |
 | `limit_questions_per_user` | 連投の制限を、全部のルームの合計に |
+| `longer_room_codes` | 新しい参加コードを8文字に |
 
 ## 自分で調べる
 
